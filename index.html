@@ -86,7 +86,7 @@ nav a[aria-current=page]{color:var(--ink);border-color:var(--teal)}
       <a href="#supply" data-g="sup">Поставки</a>
       <a href="#appeal" data-g="appeal">Документы</a>
     </nav>
-    <nav class="navx" aria-label="Доступы"><button type="button" id="team-btn" hidden>Доступы</button></nav>
+    <nav class="navx" aria-label="Доступы"><span class="online" id="online" aria-label="Сейчас на сайте"></span><button type="button" id="team-btn" hidden>Доступы</button></nav>
     </div>
     <nav class="subnav" id="subnav" aria-label="Подразделы" hidden>
       <a href="#season" id="nav-season" data-g="sales" data-v="season">План продаж</a>
@@ -3345,7 +3345,6 @@ const getCode = () => { try { return localStorage.getItem("sl-code") || ""; } ca
 const setCode = c => { try { c ? localStorage.setItem("sl-code", c) : localStorage.removeItem("sl-code"); } catch (e) {} };
 (() => { const u = new URL(location.href), k = u.searchParams.get("k"); if (k) { setCode(k.trim()); u.searchParams.delete("k"); history.replaceState(null, "", u.pathname + (u.search || "") + u.hash); } })();
 // пока вкладка открыта и видна — раз в 2 минуты отмечаемся на сервере («на сайте сейчас» в Доступах)
-setInterval(() => { if (MODE === "remote" && getCode() && document.visibilityState === "visible") remote("me").catch(() => {}); }, 120e3);
 async function remote(action, args = {}) {
   const r = await fetch(API_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) });
   const j = await r.json().catch(() => ({}));
@@ -4098,6 +4097,30 @@ document.addEventListener("click", e => { const a = e.target.closest(".tabbar a[
 document.querySelector("nav.gnav").addEventListener("click", e => { const a = e.target.closest('a[data-g="goods"]'); if (!a || goodsSub() !== "comp") return; sel.sub.goods = "stock"; save(); if (location.hash === "#goods") { e.preventDefault(); showTab("goods", "stock"); markGroups("goods"); } });
 $("subnav").addEventListener("click", e => { const d = e.target.closest("a[data-dp]"); if (d) { DP.mode = d.dataset.dp; try { localStorage.setItem("sl-dp", DP.mode); } catch (x) {} if (location.hash === "#supply") { e.preventDefault(); dpApply(); markGroups("supply"); } return; }
   const a = e.target.closest("a[data-sub]"); if (!a) return; sel.sub.goods = a.dataset.sub; save(); if (location.hash === "#goods") { e.preventDefault(); showTab("goods", a.dataset.sub); markGroups("goods"); } });
+/* ---------- «кто сейчас на сайте», как в Google Таблицах ---------- */
+function viewName() {
+  const v = (location.hash || "#obzor").slice(1).split("?")[0], sub = (sel.sub || {})[v];
+  const n = NAVS.find(x => Array.isArray(x) && x[0] === v && (!x[3] || x[3] === sub)) || NAVS.find(x => Array.isArray(x) && x[0] === v);
+  return n ? n[1] : "Главная";
+}
+const initials = s => String(s || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase() || "?";
+const AV_COL = ["#2a9d8f", "#e76f51", "#6c5ce7", "#d4a017", "#3aa0d8", "#c0392b", "#16a085", "#8e44ad"];
+async function presence() {
+  if (document.visibilityState !== "visible") return;
+  let list = [], self = null;
+  try {
+    if (MODE === "remote") { if (!getCode()) return; const r = await remote("ping", { view: viewName() }); list = r.online || []; self = r.self; }
+    else { const r = await sqlCall(`select coalesce(json_agg(json_build_object('id', id, 'name', name, 'role', role, 'view', last_view) order by name), '[]') as data from team_members where active and last_seen_at > now() - interval '3 minutes'`); list = (typeof r === "string" ? JSON.parse(r) : r) || []; }
+  } catch (e) { return; }
+  const box = $("online"); if (!box) return;
+  const others = list.filter(p => p.id !== self);
+  box.innerHTML = others.slice(0, 6).map(p => { const c = AV_COL[[...String(p.id)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AV_COL.length];
+    return `<span class="av" style="--c:${c}" title="${esc(p.name)}${p.view ? " — " + esc(p.view) : ""}">${esc(initials(p.name))}</span>`; }).join("") + (others.length > 6 ? `<span class="av more" title="${others.slice(6).map(p => esc(p.name)).join(", ")}">+${others.length - 6}</span>` : "");
+  box.title = others.length ? "Сейчас на сайте: " + others.map(p => p.name + (p.view ? " (" + p.view + ")" : "")).join(", ") : "";
+}
+setInterval(presence, 60e3);
+window.addEventListener("hashchange", () => setTimeout(presence, 300));
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") presence(); });
 function route() {
   const h0 = location.hash.slice(1), jump = h0 === "unit" ? "f-unit" : null;
   if (h0 === "control" && sel.sub) sel.sub.goods = "control";
@@ -4167,7 +4190,7 @@ async function loadLive() {
     else { $("src").textContent = `Снимок от ${SNAPSHOT.at}. Нет подключения к базе — нажмите «Обновить» или откройте сайт в Claude на компьютере.`; return; }
     applyRole();
     data = { comp: d.comp || { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: d.sppnm || [], fbk: d.fbk || [], mseason: d.mseason || [], shipwh: d.shipwh || [], ordregd: d.ordregd || [], ordreg: d.ordreg || [], salesnm: d.salesnm || [], salesw: d.salesw || [], splan: d.splan || [], adnm: d.adnm || [], adverts: d.adverts || [], adclusters: d.adclusters || [], adlimit: d.adlimit || [], addecisions: d.addecisions || [], opex: d.opex || [], stock_at: d.stock_at || [], cabinets: d.cabinets || [], weeks: d.weeks || [], pulse: d.pulse || [], products: d.products || [], sizes: d.sizes || [], signals: d.signals || [], penalties: d.penalties || [], penrows: d.penrows || [], uprice: d.uprice || [], supplies: d.supplies || [], recon: d.recon || [], sgoods: d.sgoods || [], appeals: d.appeals || [], tglinks: d.tglinks || [], photos: d.photos || {}, ads: d.ads || [], hourly: d.hourly || [], lost: d.lost || [], prices: d.prices || [], dims: d.dims || [], deductions: d.deductions || [], inwork: d.inwork || [], sorders: d.sorders || [], bcodes: d.bcodes || [], bcart: d.bcart || [], blabel: d.blabel || [], adgoods: d.adgoods || [] };
-    live = true;
+    live = true; setTimeout(presence, 1500);
     $("src").textContent = `Живые данные из базы TOPSELL, обновлено в ${new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}`;
     if (!data.cabinets.some(c => c.id === sel.cab) && data.cabinets.length) sel.cab = data.cabinets[0].id;
     render();
@@ -4673,7 +4696,7 @@ td .addl{display:block;width:max-content;margin-left:auto}
 .whed input{min-height:32px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;padding:0 8px;width:100%;min-width:120px}
 #wh-edit{margin:6px 0 12px;padding:10px;border-radius:10px;background:var(--soft)}
 .rgsig{display:grid;gap:6px;margin:0 0 10px}.rgsig div{padding:8px 12px;border-radius:10px;background:light-dark(#fff3dc,#3a2c12);color:light-dark(#7a4a00,#ffd08a);font-size:14px}
-.ss[data-ss=comp]>:not(h2):not(.cpsoon),#cp-cnt{display:none!important}.cpsoon{padding:28px 20px;color:var(--mut);font-size:15px}.lkt td{text-align:left;vertical-align:top}.lkt th{text-align:left}.lkt td.nw{white-space:nowrap}.lku a{color:var(--acc2);word-break:break-all;text-decoration:none}.lku a:hover{text-decoration:underline}.lku .m{display:block}.rgqs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}#rg-mx tr.rgcat td{background:var(--soft,rgba(127,127,127,.08))}#rg-mx tr.rgcat td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent)}.rgmxh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:28px 0 8px}.rgmxh h3{margin:0;font-size:18px}.rgq{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}.rgq input{min-width:220px}#rg-mx td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent);font-weight:600}#rg-mx td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}#rg-mx th,#rg-mx td{white-space:nowrap}#rg-table tr.sub td{font-size:13px}#rg-table tr.sub .m{display:block;font-size:12px;color:var(--mut)}.snli{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--rule);font-size:14px}.snli:first-of-type{border-top:0}
+.ss[data-ss=comp]>:not(h2):not(.cpsoon),#cp-cnt{display:none!important}.cpsoon{padding:28px 20px;color:var(--mut);font-size:15px}.lkt td{text-align:left;vertical-align:top}.lkt th{text-align:left}.lkt td.nw{white-space:nowrap}.lku a{color:var(--acc2);word-break:break-all;text-decoration:none}.lku a:hover{text-decoration:underline}.lku .m{display:block}.online{display:inline-flex;align-items:center;margin-right:8px}.online .av{width:30px;height:30px;border-radius:50%;background:var(--c,#3aa0d8);color:#fff;font:600 12px/30px Inter,system-ui,sans-serif;text-align:center;border:2px solid var(--panel,#fff);margin-left:-8px;cursor:default;box-shadow:0 1px 3px rgba(0,0,0,.2)}.online .av:first-child{margin-left:0}.online .av.more{background:#888}.rgqs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}#rg-mx tr.rgcat td{background:var(--soft,rgba(127,127,127,.08))}#rg-mx tr.rgcat td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent)}.rgmxh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:28px 0 8px}.rgmxh h3{margin:0;font-size:18px}.rgq{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}.rgq input{min-width:220px}#rg-mx td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent);font-weight:600}#rg-mx td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}#rg-mx th,#rg-mx td{white-space:nowrap}#rg-table tr.sub td{font-size:13px}#rg-table tr.sub .m{display:block;font-size:12px;color:var(--mut)}.snli{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--rule);font-size:14px}.snli:first-of-type{border-top:0}
 .snli .pa{display:flex;gap:8px;align-items:center}.snli .pa img,.snli .pa .noimg{width:28px;height:37px;border-radius:5px;object-fit:cover;background:var(--soft)}.snli .t{font-weight:600;display:block}.snli .m{display:block;font-size:12px;color:var(--mut)}
 .snli>div:last-child{text-align:right}.snli .addl{display:block;margin-left:auto;width:max-content}
 /* ===== Design v3: «Парламент» (глубокий сине-зелёный) + золото, крупные карточки, меню для телефона ===== */
