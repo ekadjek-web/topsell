@@ -546,13 +546,14 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
   <p class="gerr" id="gate-err" role="alert"></p></div></div>
 <dialog class="team trkd" id="trk-dlg" aria-label="Путь до склада"><div class="tdh"><span class="note" style="margin:0">Путь до склада</span><button type="button" id="trk-x" aria-label="Закрыть">✕</button></div><div id="trk-body"></div></dialog>
 <dialog class="team" id="team-dlg"><div class="tdh"><h2>Команда и доступы</h2><button type="button" id="team-x" aria-label="Закрыть">✕</button></div>
-  <p class="sub">Руководитель видит и меняет всё. Менеджер по продвижению видит только назначенные кабинеты и не может загружать себестоимость и менять ставки юнитки. Ссылка-приглашение показывается один раз — сохраните её и передайте сотруднику.</p>
+  <p class="sub">Сотрудник входит по ссылке-приглашению: открыл ссылку, и сайт запомнил его на этом устройстве. Каждому выбираете роль или отмечаете разделы. Сервер тоже проверяет права, поэтому закрытые разделы не открыть в обход сайта. Ссылка показывается один раз. Если её потеряли, нажмите «Новая ссылка», и старая перестанет работать.</p>
   <div id="team-list"></div>
-  <form class="tnew" id="team-f"><h3>Добавить сотрудника</h3>
+  <form class="tnew" id="team-f"><h3 id="tn-h">Добавить сотрудника</h3>
     <label>Имя<input id="tn-name" required maxlength="80" placeholder="Например, Айгерим"></label>
-    <label>Роль<select id="tn-role"><option value="manager">Менеджер по продвижению</option><option value="owner">Руководитель (полный доступ)</option></select></label>
-    <fieldset id="tn-cabs"><legend>Кабинеты менеджера</legend></fieldset>
-    <button type="submit">Создать приглашение</button><p class="tmsg" id="tn-msg" role="status"></p></form>
+    <label>Роль<select id="tn-role"><option value="promo">Менеджер по продвижению</option><option value="logist">Логист</option><option value="acc">Бухгалтер</option><option value="custom">Свои настройки</option><option value="owner">Руководитель (всё)</option></select></label>
+    <fieldset id="tn-secs"><legend>Разделы</legend></fieldset>
+    <fieldset id="tn-cabs"><legend>Кабинеты</legend></fieldset>
+    <div class="tnb"><button type="submit" id="tn-go">Создать приглашение</button><button type="button" id="tn-cancel" class="ghost" hidden>Отмена</button></div><p class="tmsg" id="tn-msg" role="status"></p></form>
 </dialog>
 <section id="v-appeal" hidden>
   <h1 class="lead" id="ap-title">Обращения и претензии</h1>
@@ -3179,7 +3180,7 @@ $("bc-xls").addEventListener("click", async () => {
 const SO = [["formed", "Сформирован", "Собран, в цех ещё не отдан"], ["in_work", "В работе", "Отдан в цех, шьют"], ["ready", "Готов", "Сшит, ждёт отгрузки"], ["shipped", "Отправлен", "Едет на склад WB"], ["done", "Принят WB", "Уже в остатках WB"]];
 /* ---------- доступ: внутри Claude (коннектор Supabase) или по коду-приглашению через app-api ---------- */
 const API_URL = "https://ureaipxdeyocfjckstfb.supabase.co/functions/v1/app-api";
-const SITE_URL = "";
+const SITE_URL = "https://ekadjek-web.github.io/topsell/";
 // экран входа по коду — только на отдельном сайте для менеджеров (GitHub Pages), никогда внутри Claude
 const HOSTED = /\.github\.io$/i.test(location.hostname) || (!!SITE_URL && location.href.startsWith(SITE_URL));   // адрес сайта для ссылок-приглашений (GitHub Pages); пока пусто — ссылка строится от текущего адреса
 let ME = { role: "owner", name: "" }, MODE = "mcp";
@@ -3194,6 +3195,21 @@ async function remote(action, args = {}) {
   return j;
 }
 const isOwner = () => ME.role === "owner";
+// разделы сайта и роли для «Доступов»
+const SECS = [["home", "Главная"], ["finance", "Финансы"], ["sales", "Продажи"], ["goods", "Товары"], ["supply", "Поставки"], ["docs", "Документы"]];
+const ROLES = { promo: ["Менеджер по продвижению", ["home", "sales", "goods"], true], logist: ["Логист", ["home", "goods", "supply"], true], acc: ["Бухгалтер", ["finance", "docs"], false], custom: ["Свои настройки", null, true], owner: ["Руководитель", null, true] };
+const myPerms = () => isOwner() || !ME.perms ? { s: SECS.map(x => x[0]), edit: true } : { s: ME.perms.s || [], edit: ME.perms.edit !== false };
+const G_SEC = { obzor: "home", fin: "finance", sales: "sales", goods: "goods", sup: "supply", appeal: "docs" };
+const secOf = (v, sub) => v === "goods" ? (sub === "comp" ? "sales" : "goods") : G_SEC[VG[v]] || "home";
+const canSee = (v, sub) => myPerms().s.includes(secOf(v, sub));
+function firstView() { const s = myPerms().s; return s.includes("home") ? "obzor" : s.includes("finance") ? "finance" : s.includes("sales") ? "season" : s.includes("goods") ? "goods" : s.includes("supply") ? "supply" : s.includes("docs") ? "appeal" : "obzor"; }
+function applyPerms() {
+  const P = myPerms();
+  for (const a of document.querySelectorAll("nav.gnav a[data-g]")) a.classList.toggle("noperm", !P.s.includes(G_SEC[a.dataset.g]));
+  for (const a of document.querySelectorAll("#subnav a, .tabbar a[data-v], .drawer a[data-v]")) a.classList.toggle("noperm", !canSee(a.dataset.v || "obzor", a.dataset.sub || null));
+  for (const h of document.querySelectorAll(".drawer h3")) { let n = h.nextElementSibling, any = false; while (n && n.tagName !== "H3") { if (n.tagName === "A" && !n.classList.contains("noperm")) any = true; n = n.nextElementSibling; } h.classList.toggle("noperm", !any && h.textContent !== "Кабинет"); }
+  document.documentElement.classList.toggle("ro", !P.edit);
+}
 // все изменения данных — через api(): в Claude это SQL через коннектор, по коду — запрос к app-api (права проверяет сервер)
 async function api(action, a) {
   if (MODE === "remote") return remote(action, a);
@@ -3219,8 +3235,9 @@ async function api(action, a) {
     case "compensations": return sqlCall(`select app_compensations(${sq(a.cab)}::uuid, ${sq(a.from)}::date, ${sq(a.to)}::date) as data`);
     case "product_sizes": return sqlCall(`select app_product_sizes(${sq(a.cab)}::uuid, ${sq(a.from)}::date, ${sq(a.to)}::date) as data`);
     case "team_list": return { team: await sqlCall(`select team_list() as data`) };
-    case "team_create": return { member: await sqlCall(`select create_team_member(${sq(a.name)}, ${sq(a.role)}, array[${a.cabinets.map(c => sq(c) + "::uuid").join(",")}]::uuid[]) as data`) };
-    case "team_set": return sqlCall(`select set_team_member(${sq(a.id)}::uuid, ${a.active ? "true" : "false"}${a.cabinets ? `, array[${a.cabinets.map(c => sq(c) + "::uuid").join(",")}]::uuid[]` : ""}) as data`).catch(() => null);
+    case "team_create": return { member: await sqlCall(`select create_team_member(${sq(a.name)}, ${sq(a.role)}, array[${a.cabinets.map(c => sq(c) + "::uuid").join(",")}]::uuid[], ${a.perms ? sq(JSON.stringify(a.perms)) + "::jsonb" : "null"}) as data`) };
+    case "team_reset": return { member: await sqlCall(`select reset_team_code(${sq(a.id)}::uuid) as data`) };
+    case "team_set": return sqlCall(`select set_team_member(${sq(a.id)}::uuid, ${a.active ? "true" : "false"}, ${a.cabinets ? `array[${a.cabinets.map(c => sq(c) + "::uuid").join(",")}]::uuid[]` : "null"}, ${a.perms ? sq(JSON.stringify(a.perms)) + "::jsonb" : "null"}) as data`);
   }
   throw new Error("unknown action");
 }
@@ -3229,42 +3246,67 @@ $("gate-f").addEventListener("submit", e => { e.preventDefault(); const c = $("g
 $("logout").addEventListener("click", () => { setCode(""); location.reload(); });
 function applyRole() {
   const own = isOwner();
-  $("who").hidden = MODE !== "remote"; $("who").textContent = ME.name ? `${ME.name} · ${own ? "руководитель" : "менеджер"}` : "";
+  const rl = own ? "руководитель" : (ROLES[(ME.perms || {}).role] || [])[0]?.toLowerCase() || "сотрудник";
+  $("who").hidden = MODE !== "remote"; $("who").textContent = ME.name ? `${ME.name} · ${rl}${myPerms().edit ? "" : " · только просмотр"}` : "";
   $("logout").hidden = MODE !== "remote"; $("team-btn").hidden = !own;
   document.documentElement.classList.toggle("role-mgr", !own);
   for (const id of ["prc-file", "u-rdef"]) { const el = $(id); if (el) el.disabled = !own; }
   U_RATE.forEach(k => { const el = $("u-" + k); if (el) el.readOnly = !own; });
+  applyPerms(); if (!canSee(location.hash.slice(1) || "obzor", location.hash === "#goods" ? goodsSub() : null)) location.hash = firstView();
 }
 /* команда */
 let teamCache = [];
+let tnEdit = null;
+const invLink = code => `${SITE_URL || location.origin + location.pathname}?k=${encodeURIComponent(code)}`;
+const showInvite = (name, code) => { $("tn-msg").innerHTML = `Ссылка для ${esc(name)}:<input class="tlink" readonly value="${esc(invLink(code))}"><button type="button" class="tcopy">Скопировать</button><br><small>Показывается один раз. Отправьте её сотруднику: он откроет ссылку и сразу войдёт. Старая ссылка больше не работает.</small>`; };
+function tnSecs(role, s, edit) {
+  const r = ROLES[role] || ROLES.custom, on = r[1] || s || SECS.map(x => x[0]), ed = r[1] ? r[2] : edit !== false;
+  $("tn-secs").innerHTML = "<legend>Разделы</legend>" + SECS.map(([k, l]) => `<label class="chk"><input type="checkbox" value="${k}"${on.includes(k) ? " checked" : ""}> ${l}</label>`).join("") + `<label class="chk tned"><input type="checkbox" id="tn-edit"${ed ? " checked" : ""}> Может менять данные</label>`;
+  const own = role === "owner"; $("tn-secs").hidden = own; $("tn-cabs").hidden = own;
+}
+function tnCabs(list) { $("tn-cabs").innerHTML = "<legend>Кабинеты</legend>" + (data.cabinets || []).map(c => `<label class="chk"><input type="checkbox" value="${esc(c.id)}"${(list ? list.includes(c.id) : c.id === sel.cab) ? " checked" : ""}> ${esc(c.name)}</label>`).join(""); }
+function tnReset() { tnEdit = null; $("tn-h").textContent = "Добавить сотрудника"; $("tn-go").textContent = "Создать приглашение"; $("tn-cancel").hidden = true; $("tn-name").value = ""; $("tn-name").disabled = false; $("tn-role").value = "promo"; tnSecs("promo"); tnCabs(); }
 async function openTeam() {
-  $("team-dlg").showModal(); $("team-list").innerHTML = '<p class="note">Загружаю…</p>';
-  $("tn-cabs").innerHTML = "<legend>Кабинеты менеджера</legend>" + (data.cabinets || []).map(c => `<label class="chk"><input type="checkbox" value="${esc(c.id)}"${c.id === sel.cab ? " checked" : ""}> ${esc(c.name)}</label>`).join("");
+  $("team-dlg").showModal(); $("team-list").innerHTML = '<p class="note">Загружаю…</p>'; $("tn-msg").textContent = ""; tnReset();
   try { teamCache = (await api("team_list")).team || []; renderTeam(); } catch (e) { $("team-list").innerHTML = `<p class="note">Не удалось загрузить: ${esc(e.message || e)}</p>`; }
 }
+const roleOf = t => t.role === "owner" ? "owner" : (t.perms && ROLES[t.perms.role] ? t.perms.role : t.perms ? "custom" : "promo");
 function renderTeam() {
-  const cn = new Map((data.cabinets || []).map(c => [c.id, c.name]));
-  $("team-list").innerHTML = teamCache.length ? `<table class="num tml"><thead><tr><th>Сотрудник</th><th>Роль</th><th>Кабинеты</th><th>Был на сайте</th><th>Доступ</th></tr></thead><tbody>` +
-    teamCache.map(t => `<tr><td><b>${esc(t.name)}</b><small>код …${esc(t.hint || "")}</small></td><td>${t.role === "owner" ? "Руководитель" : "Менеджер"}</td><td>${t.role === "owner" ? "все" : (t.cabinets || []).map(c => esc(cn.get(c) || "—")).join(", ") || "—"}</td>
+  const cn = new Map((data.cabinets || []).map(c => [c.id, c.name])), sl = new Map(SECS);
+  teamCache.sort((a, b) => (b.active - a.active) || String(a.name).localeCompare(String(b.name), "ru"));
+  $("team-list").innerHTML = teamCache.length ? `<table class="num tml"><thead><tr><th>Сотрудник</th><th>Роль и разделы</th><th>Кабинеты</th><th>Был на сайте</th><th></th></tr></thead><tbody>` +
+    teamCache.map(t => { const r = roleOf(t), ps = t.role === "owner" ? "всё" : t.perms ? (t.perms.s || []).map(k => sl.get(k)).join(", ") + (t.perms.edit === false ? " · только просмотр" : "") : "все разделы";
+      return `<tr class="${t.active ? "" : "off"}"><td><b>${esc(t.name)}</b><small>${t.active ? "ссылка …" + esc(t.hint || "") : "отключён"}</small></td><td><b>${esc(ROLES[r][0])}</b><small>${esc(ps)}</small></td><td>${t.role === "owner" ? "все" : (t.cabinets || []).map(c => esc(cn.get(c) || "—")).join(", ") || "—"}</td>
       <td>${t.last_seen_at ? new Date(t.last_seen_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "ещё не входил"}</td>
-      <td><button type="button" class="tmt" data-id="${esc(t.id)}" data-on="${t.active ? 0 : 1}">${t.active ? "Отключить" : "Включить"}</button></td></tr>`).join("") + "</tbody></table>"
+      <td class="tact">${t.active ? `<button type="button" class="tme" data-id="${esc(t.id)}">Изменить</button><button type="button" class="tmr" data-id="${esc(t.id)}">Новая ссылка</button>` : ""}<button type="button" class="tmt" data-id="${esc(t.id)}" data-on="${t.active ? 0 : 1}">${t.active ? "Отключить" : "Включить"}</button></td></tr>`; }).join("") + "</tbody></table>"
     : '<p class="note">Пока никого. Добавьте первого сотрудника ниже.</p>';
 }
 $("team-btn").addEventListener("click", openTeam);
 $("team-x").addEventListener("click", () => $("team-dlg").close());
-$("team-list").addEventListener("click", async e => { const b = e.target.closest(".tmt"); if (!b) return; b.disabled = true;
-  try { await api("team_set", { id: b.dataset.id, active: b.dataset.on === "1" }); teamCache = (await api("team_list")).team || []; renderTeam(); } catch (er) { b.textContent = "Ошибка"; } });
+$("tn-role").addEventListener("change", e => tnSecs(e.target.value));
+$("tn-secs").addEventListener("change", e => { if (e.target.closest("input") && $("tn-role").value !== "custom") $("tn-role").value = "custom"; });
+$("tn-cancel").addEventListener("click", tnReset);
+$("tn-msg").addEventListener("click", e => { if (!e.target.closest(".tcopy")) return; const i = $("tn-msg").querySelector(".tlink"); i.select(); navigator.clipboard?.writeText(i.value).then(() => { e.target.textContent = "Скопировано"; }, () => document.execCommand("copy")); });
+$("team-list").addEventListener("click", async e => {
+  const ed = e.target.closest(".tme"), rs = e.target.closest(".tmr"), tg = e.target.closest(".tmt"), t = teamCache.find(x => x.id === (ed || rs || tg)?.dataset.id); if (!t) return;
+  if (ed) { tnEdit = t; $("tn-h").textContent = "Изменить: " + t.name; $("tn-go").textContent = "Сохранить"; $("tn-cancel").hidden = false; $("tn-name").value = t.name; $("tn-name").disabled = true;
+    const r = roleOf(t); $("tn-role").value = r; tnSecs(r, t.perms?.s, t.perms?.edit); tnCabs(t.cabinets || []); $("tn-msg").textContent = ""; $("team-f").scrollIntoView({ behavior: "smooth", block: "nearest" }); return; }
+  if (rs) { if (rs.dataset.arm !== "1") { rs.dataset.arm = "1"; rs.textContent = "Старая перестанет работать. Точно?"; setTimeout(() => { if (rs.isConnected) { rs.dataset.arm = ""; rs.textContent = "Новая ссылка"; } }, 5000); return; }
+    rs.disabled = true; try { const m = (await api("team_reset", { id: t.id })).member; showInvite(t.name, m.code); teamCache = (await api("team_list")).team || []; renderTeam(); $("tn-msg").scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (er) { rs.textContent = "Ошибка"; } return; }
+  tg.disabled = true;
+  try { await api("team_set", { id: t.id, active: tg.dataset.on === "1" }); teamCache = (await api("team_list")).team || []; renderTeam(); } catch (er) { tg.textContent = "Ошибка"; } });
 $("team-f").addEventListener("submit", async e => {
-  e.preventDefault(); const msg = $("tn-msg"), name = $("tn-name").value.trim(), role = $("tn-role").value;
-  const cabs = [...$("tn-cabs").querySelectorAll("input:checked")].map(i => i.value);
+  e.preventDefault(); const msg = $("tn-msg"), name = $("tn-name").value.trim(), rk = $("tn-role").value, role = rk === "owner" ? "owner" : "manager";
+  const cabs = [...$("tn-cabs").querySelectorAll("input:checked")].map(i => i.value), secs = [...$("tn-secs").querySelectorAll("input[value]:checked")].map(i => i.value);
+  const perms = role === "owner" ? null : { s: secs, edit: $("tn-edit").checked, role: rk };
   if (!name) return; if (role === "manager" && !cabs.length) { msg.textContent = "Отметьте хотя бы один кабинет"; return; }
-  msg.textContent = "Создаю…";
+  if (role === "manager" && !secs.length) { msg.textContent = "Отметьте хотя бы один раздел"; return; }
+  if (tnEdit && (tnEdit.role === "owner") !== (role === "owner")) { msg.textContent = "Роль руководителя нельзя поменять у существующего сотрудника. Отключите его и создайте новое приглашение."; return; }
+  msg.textContent = tnEdit ? "Сохраняю…" : "Создаю…";
   try {
-    const m = (await api("team_create", { name, role, cabinets: cabs })).member;
-    const base = SITE_URL || (MODE === "remote" ? location.origin + location.pathname : "");
-    const link = base ? `${base}?k=${encodeURIComponent(m.code)}` : "";
-    msg.innerHTML = `Готово. ${link ? `Ссылка-приглашение:<br><input class="tlink" readonly value="${esc(link)}">` : ""}Код доступа: <b class="tcode">${esc(m.code)}</b><br><small>Показывается один раз — скопируйте сейчас.</small>`;
-    $("tn-name").value = ""; teamCache = (await api("team_list")).team || []; renderTeam();
+    if (tnEdit) { await api("team_set", { id: tnEdit.id, active: true, cabinets: role === "owner" ? null : cabs, perms }); msg.textContent = `Сохранено. ${tnEdit.name} увидит изменения, когда обновит страницу.`; tnReset(); }
+    else { const m = (await api("team_create", { name, role, cabinets: cabs, perms })).member; showInvite(name, m.code); $("tn-name").value = ""; }
+    teamCache = (await api("team_list")).team || []; renderTeam();
   } catch (er) { msg.textContent = "Не получилось: " + (er.message || er); }
 });
 async function sqlCall(q) { const mcp = await window.claude?.use?.("mcp"); if (!mcp) throw new Error("нет подключения к базе"); return parseRows(await mcp.callTool("Supabase", "execute_sql", { project_id: PROJECT, query: q })); }
@@ -3885,6 +3927,7 @@ function route() {
   const h0 = location.hash.slice(1), jump = h0 === "unit" ? "f-unit" : null;
   if (h0 === "control" && sel.sub) sel.sub.goods = "control";
   const h = h0 === "control" ? "goods" : h0 === "unit" ? "finance" : h0, v = VIEWS.includes(h) ? h : h === "plan" ? "supply" : "obzor";
+  if (MODE === "remote" && !canSee(v, v === "goods" ? goodsSub() : null) && firstView() !== v) { location.replace("#" + firstView()); return; }
   if (jump) setTimeout(() => { const el = $(jump); if (el) scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + scrollY - hhPx()), behavior: "smooth" }); }, 120);
 
   for (const x of VIEWS) { $("v-" + x).hidden = x !== v; const nv = $("nav-" + x); if (nv) { if (x === v) nv.setAttribute("aria-current", "page"); else nv.removeAttribute("aria-current"); } }
@@ -4684,6 +4727,15 @@ a.hd-card:hover .hd-go{border-color:var(--acc2);color:var(--acc2)}
 .hd-leg span i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
 .hd-card .s1{background:light-dark(#2c3fd6,#8fa0ff)}.hd-card .s2{background:light-dark(#8d97ee,#5b6bd0)}.hd-card .s3{background:light-dark(#8a96a3,#6d7b88)}.hd-card .s4{background:light-dark(#c9d2fb,#3a4790)}
 .hd-leg{border-top:0;padding-top:4px}
+</style>
+<style>
+.noperm{display:none!important}
+#tn-secs,#tn-cabs{display:flex;flex-wrap:wrap;gap:6px 16px}#tn-secs[hidden],#tn-cabs[hidden]{display:none}
+#tn-secs .tned{flex-basis:100%;margin-top:4px;font-weight:600}
+.tnb{display:flex;gap:10px;align-items:center}.tnb .ghost{background:none;border:1px solid var(--rule);color:var(--ink)}
+.tml td small{display:block;color:var(--mut);font-size:12px;font-weight:400}.tml tr.off td{opacity:.55}
+.tml th,.tml td{text-align:left}.tml .tact{white-space:nowrap;text-align:right}.tml .tact button,.tmsg .tcopy{margin:2px 0 2px 6px;padding:6px 12px;border-radius:999px;border:1px solid var(--rule);background:var(--panel2,var(--soft));color:var(--ink);font:inherit;font-size:13px;cursor:pointer}.tml .tact button:hover,.tmsg .tcopy:hover{border-color:var(--acc2)}.tmsg .tcopy{margin-left:0}
+.tmsg .tlink{width:100%;margin:6px 0}.tmsg .tcopy{margin-right:8px}
 </style>
 </body>
 </html>
