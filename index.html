@@ -3217,17 +3217,21 @@ function kzLabel(r, code, info, month, wash) {
   let y = 17.4 * k; const tw = c.width - pad * 2, fit = (t, f, w, bold) => { x.font = `${bold ? "bold " : ""}${f}px Arial, sans-serif`; while (f > 1.5 * k && x.measureText(t).width > w) { f -= 0.1 * k; x.font = `${bold ? "bold " : ""}${f}px Arial, sans-serif`; } let s = t; while (s.length > 2 && x.measureText(s).width > w) s = s.slice(0, -2) + "…"; return s; };
   const title = r.title || subj1(r.subj) || "";
   if (title) { x.fillText(fit(title, 2.7 * k, tw, true), pad, y); y += 3.4 * k; }
-  const eacW = 8.5 * k, lw = tw - eacW - 2 * k, lh = 2.75 * k;
+  const eacW = 8.5 * k, lw = tw - eacW - 2 * k;
   const ln = [r.comp && `Состав: ${r.comp}`, `Артикул: ${r.nm}`, r.brand && `Бренд: ${r.brand}`].filter(Boolean), bw2 = wash ? tw * 0.56 : tw;
-  let f = 2.3 * k; x.font = `${f}px Arial, sans-serif`; // один размер шрифта для всех строк: подбираем по самой длинной
+  // поставщик и адрес — как на стандартной этикетке, если реквизиты заполнены
+  const sup = info.address ? `Поставщик: ${[info.seller, info.address].filter(Boolean).join(", ")}` : "";
+  const nLines = ln.length + 1 + 2 + (sup ? 1 : 0), lh = Math.min(2.75 * k, (c.height - y - 1.4 * k - 0.6 * k) / nLines);
+  let f = Math.min(2.3 * k, lh * 0.84); x.font = `${f}px Arial, sans-serif`; // один размер шрифта для всех строк: подбираем по самой длинной
   const need = [...ln.map(t => [t, lw]), [`Дата производства: ${month}`, bw2], [madeIn(info.country), bw2]];
   while (f > 1.6 * k && need.some(([t, w]) => x.measureText(t).width > w)) { f -= 0.05 * k; x.font = `${f}px Arial, sans-serif`; }
   for (const t of ln) { x.font = `${f}px Arial, sans-serif`; x.fillText(fit(t, f, lw), pad, y); y += lh; }
   x.font = `${f}px Arial, sans-serif`; x.fillText(`Размер: ${r.ts || "—"}`, pad, y); if (r.color) x.fillText(fit(`Цвет: ${r.color}`, f, lw * 0.55), pad + lw * 0.45, y);
   bcEac(x, c.width - pad - eacW, 20.6 * k, eacW, eacW * 0.62);
-  const yb = c.height - 1.6 * k - lh * 2; x.font = `${f}px Arial, sans-serif`;
+  const yb = c.height - 1.4 * k - lh * (sup ? 3 : 2); x.font = `${f}px Arial, sans-serif`;
   x.fillText(fit(`Дата производства: ${month}`, f, bw2), pad, yb); x.font = `${f}px Arial, sans-serif`; x.fillText(fit(madeIn(info.country), f, bw2), pad, yb + lh);
-  if (wash) kzIcons(x, pad + tw * 0.6, c.height - 1.8 * k - 4 * k, 4 * k, wash);
+  if (sup) { x.font = `${f}px Arial, sans-serif`; x.fillText(fit(sup, f, tw), pad, yb + lh * 2); }
+  const ih = Math.min(4 * k, lh * 2 - 0.3 * k); if (wash) kzIcons(x, pad + tw * 0.6, yb + (lh * 2 - ih) / 2, ih, wash);
   return c.toDataURL("image/png");
 }
 $("bc-pdf").addEventListener("click", async () => {
