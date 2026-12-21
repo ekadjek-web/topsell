@@ -521,7 +521,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
   <div class="kzbox" id="kz-box" hidden>
     <div class="kzhead"><div><b>Коды маркировки из «Честного знака»</b><span class="m">Скачайте в ЛК «Честного знака» коды в формате CSV или TXT (по одному коду в строке) и загрузите сюда. Каждый код — одна этикетка. Коды разложатся по размерам автоматически, если вы один раз укажете, какому размеру соответствует каждый GTIN.</span></div>
       <label class="kzfile"><input type="file" id="kz-file" accept=".csv,.txt,text/plain,text/csv" multiple>Загрузить коды</label></div>
-    <div class="kzopts"><label>Стирка<select id="kz-wash"><option value="30">30°</option><option value="40">40°</option><option value="60">60°</option><option value="95">95°</option><option value="">без значков ухода</option></select></label><label>Дата производства<input id="kz-month" type="month"></label><span class="note" id="kz-info" style="margin:0"></span><button type="button" class="lnk" id="kz-clear" hidden>Убрать коды</button></div>
+    <div class="kzopts"><label>Стирка<select id="kz-wash"><option value="30">30°</option><option value="40">40°</option><option value="60">60°</option><option value="95">95°</option><option value="">без значков ухода</option></select></label><label>Дата производства<input id="kz-month" type="date"></label><span class="note" id="kz-info" style="margin:0"></span><button type="button" class="lnk" id="kz-clear" hidden>Убрать коды</button></div>
     <div class="scroll"><table class="num" id="kz-gt"></table></div>
   </div>
   <div class="bcview"><div class="scroll stick"><table class="num" id="bc-table"></table></div>
@@ -3175,7 +3175,7 @@ function kzLabels() { const m = kzMap(), by = new Map(bcCalc().map(r => [r.k, r]
 function renderKz() {
   const on = $("bc-kind").value === "kiz"; $("kz-box").hidden = !on; $("dp-bc").classList.toggle("kizmode", on);
   if (!on) return;
-  if (!$("kz-month").value) $("kz-month").value = new Date().toISOString().slice(0, 7);
+  if (!$("kz-month").value) $("kz-month").value = localISO(new Date());
   const g = new Map(); for (const x of KZ.codes) g.set(x.gtin, (g.get(x.gtin) || 0) + 1);
   const m = kzMap(), all = bcCalc(), opts = sel2 => `<option value="">— какой размер? —</option>` + all.map(r => `<option value="${esc(r.k)}"${r.k === sel2 ? " selected" : ""}>${esc(r.vc)} · ${esc(r.ts || "без размера")}</option>`).join("");
   const ok = kzLabels().length;
@@ -3192,7 +3192,7 @@ $("kz-file").addEventListener("change", async e => { const add = []; for (const 
   if (!add.length) $("kz-info").textContent = "В файле не нашлось кодов маркировки. Нужен CSV или TXT, где в каждой строке код, который начинается с 01…"; else { renderKz(); bcPreview(); } });
 $("kz-clear").addEventListener("click", () => { KZ.codes = []; renderKz(); bcPreview(); });
 $("kz-gt").addEventListener("change", e => { const s2 = e.target.closest(".kzsel"); if (!s2) return; const m = kzMap(); if (s2.value) m[s2.dataset.g] = s2.value; else delete m[s2.dataset.g]; kzMapSet(m); renderKz(); bcPreview(); });
-const kzMonth = () => { const v = $("kz-month").value || new Date().toISOString().slice(0, 7), [y, mo] = v.split("-"); return ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"][+mo - 1] + " " + y; };
+const kzMonth = () => { const v = $("kz-month").value || localISO(new Date()), [y, mo, d] = v.split("-"); return `${d}.${mo}.${y}`; }; // фактическая дата, по умолчанию — сегодня
 const madeIn = c => { c = (c || "Кыргызстан").trim(); const L = { "Кыргызстан": "Кыргызстане", "Киргизия": "Киргизии", "Россия": "России", "Казахстан": "Казахстане", "Узбекистан": "Узбекистане", "Китай": "Китае", "Турция": "Турции", "Беларусь": "Беларуси" }; return L[c] ? "Сделано в " + L[c] : "Страна: " + c; };
 function kzIcons(x, X, Y, h, wash) { // значки ухода: стирка (таз с температурой), сушка (квадрат с чертой), химчистка (P в круге)
   x.save(); x.strokeStyle = "#000"; x.fillStyle = "#000"; x.lineWidth = Math.max(2, h * 0.07); x.lineJoin = "round";
