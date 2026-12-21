@@ -516,7 +516,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <button type="button" class="save" id="bc-pdf">Скачать этикетки PDF</button><button type="button" class="xlsbtn nokz" id="bc-xls" hidden>Excel со списком</button><span class="note" id="bc-st" style="margin:0"></span></div>
   <div class="bcreq" id="bc-req">
     <div class="bcreqv" id="bc-reqv"><div><b>Реквизиты на этикетке</b><span class="m" id="bc-req-s"></span></div><button type="button" class="lnk" id="bc-req-edit">Изменить</button></div>
-    <div id="bc-reqe" hidden><div class="bcreqf"><label>Продавец (из кабинета WB)<input id="bc-seller" maxlength="120" placeholder="ИП Фамилия И."></label><label>Адрес поставщика (WB его не отдаёт — впишите один раз)<input id="bc-addr" maxlength="300" placeholder="район, село, улица, дом"></label><label>Страна<input id="bc-country" maxlength="60" placeholder="Кыргызстан"></label><button type="button" class="save" id="bc-req-save">Сохранить</button><button type="button" class="lnk" id="bc-req-cancel">Отмена</button><span class="note" id="bc-req-st" style="margin:0"></span></div>
+    <div id="bc-reqe" hidden><div class="bcreqf"><label>Продавец (из кабинета WB)<input id="bc-seller" maxlength="120" placeholder="ИП Фамилия И."></label><label>Адрес поставщика (WB его не отдаёт — впишите один раз)<input id="bc-addr" maxlength="300" placeholder="район, село, улица, дом"></label><label hidden>Страна<input id="bc-country" maxlength="60" placeholder="Кыргызстан"></label><button type="button" class="save" id="bc-req-save">Сохранить</button><button type="button" class="lnk" id="bc-req-cancel">Отмена</button><span class="note" id="bc-req-st" style="margin:0"></span></div>
     <p class="note" style="margin:6px 0 0">Продавец (ИП) — из кабинета WB, страна — Кыргызстан. Категория, цвет, состав и бренд — из карточки WB, дата производства — день скачивания этикеток. Сохранённые реквизиты подставляются во все этикетки.</p></div>
   </div>
   <div class="bcview"><div class="bcleft">
@@ -3082,7 +3082,7 @@ function bcCalc() {
     return { nm, ts, bc: String(b[3]), vc: a.vc || nm, title: a.title || "", brand: a.brand || "", color: a.color || "", comp: a.comp || "", country: a.country || "", subj: a.subj || "", k, q: 1 }; })
     .sort((a, b) => cmp(a.vc, b.vc) || cmp(a.ts, b.ts));
 }
-const bcInfo = () => { const r = (data.blabel || []).find(x => x[0] === sel.cab) || []; return { seller: r[1] || "", address: r[2] || "", country: r[3] || "Кыргызстан" }; };
+const bcInfo = () => { const r = (data.blabel || []).find(x => x[0] === sel.cab) || []; return { seller: r[1] || "", address: r[2] || "", country: "Кыргызстан" }; };
 function renderBc() {
   if (!$("bc-table")) return;
   { const I = bcInfo(); for (const [id, v] of [["bc-seller", I.seller], ["bc-addr", I.address], ["bc-country", I.country]]) if (document.activeElement !== $(id)) $(id).value = v;
@@ -3105,7 +3105,7 @@ function renderBc() {
 function bcReqEdit(on) { $("bc-reqe").hidden = !on; $("bc-req-edit").hidden = on; if (on) { const I = bcInfo(); $("bc-seller").value = I.seller; $("bc-addr").value = I.address; $("bc-country").value = I.country; $("bc-req-st").textContent = ""; } bcPreview(); }
 $("bc-req-edit").addEventListener("click", () => bcReqEdit(true));
 $("bc-req-cancel").addEventListener("click", () => bcReqEdit(false));
-$("bc-req-save").addEventListener("click", async () => { const b = $("bc-req-save"), st = $("bc-req-st"), v = { seller: $("bc-seller").value.trim(), address: $("bc-addr").value.trim(), country: $("bc-country").value.trim() || "Кыргызстан" };
+$("bc-req-save").addEventListener("click", async () => { const b = $("bc-req-save"), st = $("bc-req-st"), v = { seller: $("bc-seller").value.trim(), address: $("bc-addr").value.trim(), country: "Кыргызстан" };
   b.disabled = true; st.textContent = "Сохраняю…";
   try { await api("label_set", { cab: sel.cab, ...v }); data.blabel = (data.blabel || []).filter(x => x[0] !== sel.cab).concat([[sel.cab, v.seller, v.address, v.country || "Кыргызстан"]]); bcReqEdit(false); renderBc(); }
   catch (e) { st.textContent = "Не сохранилось: " + (e.message || e); } b.disabled = false; });
@@ -3116,7 +3116,7 @@ function bcPreview() { clearTimeout(bcPrevT); bcPrevT = setTimeout(async () => {
     try { await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"); if (L) await loadJs(BWIP); $("bc-prev").src = kzLabel(r, L ? L.code : "", bcInfo(), kzMonth(), $("kz-wash").value, ...kzSize()); w.hidden = false; } catch (e) { w.hidden = true; } return; }
   const r = bcRows.find(x => x.q > 0), w = $("bc-prevw"); if (!r) { w.hidden = true; return; }
   try { await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js");
-    const I = bcInfo(), ed = !$("bc-reqe").hidden, v = ed ? { seller: $("bc-seller").value.trim() || I.seller, address: $("bc-addr").value.trim(), country: $("bc-country").value.trim() || I.country } : I;
+    const I = bcInfo(), ed = !$("bc-reqe").hidden, v = ed ? { seller: $("bc-seller").value.trim() || I.seller, address: $("bc-addr").value.trim(), country: "Кыргызстан" } : I;
     const sz = $("bc-size").value, [wm, hm] = sz === "a4" ? [58, 30] : sz.split("x").map(Number);
     $("bc-prev").src = bcLabel(r, wm, hm, v, new Date().toLocaleDateString("ru-RU")); w.hidden = false; } catch (e) { w.hidden = true; } }, 150); }
 for (const id of ["bc-seller", "bc-addr", "bc-country"]) $(id).addEventListener("input", bcPreview);
