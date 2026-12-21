@@ -97,6 +97,7 @@ nav a[aria-current=page]{color:var(--ink);border-color:var(--teal)}
       <a href="#goods" data-g="goods" data-v="goods" data-sub="reviews">Отзывы</a>
       <a href="#goods" data-g="goods" data-v="goods" data-sub="control">Ошибки упаковки</a>
       <a href="#appeal" id="nav-appeal" data-g="appeal" data-v="appeal">Обращения</a>
+      <a href="#links" id="nav-links" data-g="appeal" data-v="links">Ссылки</a>
       <a href="#supply" id="nav-supply" data-g="sup" data-v="supply" data-dp="auto">Автоподсорт</a>
       <a href="#supply" data-g="sup" data-v="supply" data-dp="move">Движение товара</a>
       <a href="#supply" data-g="sup" data-v="supply" data-dp="kiz">КИЗ</a>
@@ -563,6 +564,12 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <fieldset id="tn-cabs"><legend>Кабинеты</legend></fieldset>
     <div class="tnb"><button type="submit" id="tn-go">Создать приглашение</button><button type="button" id="tn-cancel" class="ghost" hidden>Отмена</button></div><p class="tmsg" id="tn-msg" role="status"></p></form>
 </dialog>
+<section id="v-links" hidden>
+  <h1 class="lead">Ссылки из Telegram</h1>
+  <p class="sub">Бот TOPSELL собирает все ссылки из подтверждённых групп в один список. Повторы не попадают, новые ссылки появляются в течение пары минут.</p>
+  <div class="tools"><label>Поиск<input type="search" id="lk-q" placeholder="Ссылка, автор или текст"></label><label>Группа<select id="lk-g"></select></label><span class="note" id="lk-n" style="align-self:center;margin:0"></span></div>
+  <div class="scroll"><table class="adt lkt" id="lk-table"></table></div>
+</section>
 <section id="v-appeal" hidden>
   <h1 class="lead" id="ap-title">Обращения и претензии</h1>
   <p class="sub">Всё, что по данным кабинета можно оспорить или потребовать у WB: штрафы и удержания, потерянные товары, недостачи и задержки приёмки поставок. По каждой строке — готовый документ в Word по оферте КР и отметка, на каком этапе обращение.</p>
@@ -3759,6 +3766,22 @@ function apItems() {
   for (const x of out) { const a = st[x.kind + "|" + x.ref]; x.st = a ? a.status : "new"; x.filed = a && a.filed_at; x.ticket = a && a.ticket; }
   return out.sort((a, b) => (a.st !== "new") - (b.st !== "new") || (a.due || "9999").localeCompare(b.due || "9999") || b.sum - a.sum);
 }
+/* ---------- Ссылки из Telegram-групп ---------- */
+function renderLinks() {
+  const el = $("lk-table"); if (!el) return;
+  const all = data.tglinks || [], q = ($("lk-q").value || "").trim().toLowerCase(), gs = $("lk-g"), gv = gs.value;
+  const groups = [...new Set(all.map(l => l.title || "Группа"))].sort((a, b) => a.localeCompare(b, "ru"));
+  gs.innerHTML = `<option value="">Все группы (${all.length})</option>` + groups.map(g => `<option value="${esc(g)}"${g === gv ? " selected" : ""}>${esc(g)} (${all.filter(l => (l.title || "Группа") === g).length})</option>`).join("");
+  const list = all.filter(l => (!gv || (l.title || "Группа") === gv) && (!q || [l.url, l.author, l.note].some(x => String(x || "").toLowerCase().includes(q))));
+  $("lk-n").textContent = list.length ? `Ссылок: ${fmt(list.length)}` : "";
+  const dt = s => { const d = new Date(s); return d.toLocaleDateString("ru-RU", { timeZone: "Asia/Bishkek" }) + " " + d.toLocaleTimeString("ru-RU", { timeZone: "Asia/Bishkek", hour: "2-digit", minute: "2-digit" }); };
+  const host = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
+  el.innerHTML = `<thead><tr><th>Дата</th><th>Кто прислал</th><th>Ссылка</th><th>Группа</th></tr></thead><tbody>` +
+    (list.length ? list.map(l => `<tr><td class="nw">${dt(l.posted_at)}</td><td>${esc(l.author || "—")}</td><td class="lku"><a href="${esc(/^https?:/i.test(l.url) ? l.url : "#")}" target="_blank" rel="noopener noreferrer">${esc(l.url)}</a>${l.note ? `<span class="m">${esc(l.note)}</span>` : ""}<span class="m">${esc(host(l.url))}</span></td><td>${esc(l.title || "")}</td></tr>`).join("")
+      : `<tr><td colspan="4" class="empty">${all.length ? "Нет ссылок по этому поиску." : "Пока ссылок нет. Добавьте бота @TOPSELL_Manager24_bot в группу и попросите подтвердить её — новые ссылки появятся здесь."}</td></tr>`) + "</tbody>";
+}
+$("lk-q") && $("lk-q").addEventListener("input", renderLinks);
+$("lk-g") && $("lk-g").addEventListener("change", renderLinks);
 function renderAppeals() {
   const all = apItems(), grp = { todo: x => x.st === "new", filed: x => x.st === "filed", closed: x => ["won", "partial", "lost", "skip"].includes(x.st), all: () => true };
   const todo = all.filter(grp.todo), soon = todo.filter(x => x.kind !== "delay" && x.due && !x.late && (Date.parse(x.due) - Date.parse(todayIso())) / 864e5 <= 2);
@@ -3970,7 +3993,7 @@ const ICO = {
   arrow: '<path d="M7 17L17 7M9 7h8v8"/>',
 };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ICO.bars}</svg>`;
-const NAVS = [["obzor", "Главная", "home"], ["finance", "Финансы", "file"], "Продажи", ["season", "План продаж", "target"], ["pulse", "РНП", "pulse"], ["goods", "Анализ конкурентов", "eye", "comp"], ["ads", "Реклама", "mega"], "Товары", ["goods", "Остатки", "box", "stock"], ["goods", "Отзывы", "chat", "reviews"], ["goods", "Ошибки упаковки", "check", "control"], ["supply", "Поставки", "truck"], "Документы", ["appeal", "Обращения", "chat"]];
+const NAVS = [["obzor", "Главная", "home"], ["finance", "Финансы", "file"], "Продажи", ["season", "План продаж", "target"], ["pulse", "РНП", "pulse"], ["goods", "Анализ конкурентов", "eye", "comp"], ["ads", "Реклама", "mega"], "Товары", ["goods", "Остатки", "box", "stock"], ["goods", "Отзывы", "chat", "reviews"], ["goods", "Ошибки упаковки", "check", "control"], ["supply", "Поставки", "truck"], "Документы", ["appeal", "Обращения", "chat"], ["links", "Ссылки", "file"]];
 function buildMobileNav() {
   const tb = document.createElement("div"); tb.className = "tabbar"; tb.setAttribute("role", "navigation"); tb.setAttribute("aria-label", "Разделы");
   tb.innerHTML = `<a href="#finance" data-v="finance">${ico("file")}Финансы</a><a href="#goods" data-v="goods" data-sub="stock">${ico("box")}Товары</a><a href="#obzor" data-v="obzor" class="tbc"><span class="o">${ico("home")}</span>Главная</a><a href="#pulse" data-v="pulse">${ico("pulse")}РНП</a><button type="button" id="tb-more" aria-expanded="false" aria-controls="drawer">${ico("menu")}Ещё</button>`;
@@ -4015,7 +4038,7 @@ function decorateKpis() { markNotes();
   }
 }
 
-const VIEWS = ["obzor", "finance", "pulse", "season", "goods", "ads", "supply", "appeal", "control", "unit"];
+const VIEWS = ["obzor", "finance", "pulse", "season", "goods", "ads", "supply", "appeal", "links", "control", "unit"];
 sel.sub = sel.sub || {};
 function buildSubnav() {
   for (const v of VIEWS) {
@@ -4060,7 +4083,7 @@ function spySub() {
   markSub(sec.id.slice(2), cur.dataset.ss);
 }
 const openSubOf = el => {};
-const VG = { obzor: "obzor", finance: "fin", unit: "fin", pulse: "sales", season: "sales", ads: "sales", goods: "goods", supply: "sup", control: "goods", appeal: "appeal" };
+const VG = { obzor: "obzor", finance: "fin", unit: "fin", pulse: "sales", season: "sales", ads: "sales", goods: "goods", supply: "sup", control: "goods", appeal: "appeal", links: "appeal" };
 const goodsSub = () => { const k = (sel.sub || {}).goods; return ["comp", "stock", "reviews", "control"].includes(k) ? k : "stock"; };
 function markGroups(v) {
   const g = v === "goods" && goodsSub() === "comp" ? "sales" : VG[v] || "obzor", sn = $("subnav"); let any = false;
@@ -4085,7 +4108,7 @@ function route() {
   markGroups(v); render(); markMobileNav(v); decorateKpis();
   if (h === "plan") { DP.mode = "auto"; dpApply(); setTimeout(() => { const el = $("plan"); if (el) scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + scrollY - hhPx()), behavior: "smooth" }); }, 80); } else spySub();
 }
-function render() { fillSelectors(); renderObzor(); renderFinance(); renderPulse(); renderGoods(); renderPlan(); renderStock(); renderAds(); renderFeedback(); renderComp(); renderSeason(); renderPlanPulse(); renderRegions(); renderExtra(); renderPrcInfo(); renderControl(); renderSupply(); dpApply(); renderAppeals(); renderRecon(); renderOrders(); fillUnitArts(); calcUnit(); fillPdfPer(); if (typeof decorateKpis === "function") decorateKpis(); if (typeof setHH === "function") requestAnimationFrame(setHH); }
+function render() { fillSelectors(); renderObzor(); renderFinance(); renderPulse(); renderGoods(); renderPlan(); renderStock(); renderAds(); renderFeedback(); renderComp(); renderSeason(); renderPlanPulse(); renderRegions(); renderExtra(); renderPrcInfo(); renderControl(); renderSupply(); dpApply(); renderAppeals(); renderLinks(); renderRecon(); renderOrders(); fillUnitArts(); calcUnit(); fillPdfPer(); if (typeof decorateKpis === "function") decorateKpis(); if (typeof setHH === "function") requestAnimationFrame(setHH); }
 
 $("cab").addEventListener("change", e => { sel.cab = e.target.value; sel.week = null; save(); render(); });
 $("week").addEventListener("change", e => { sel.week = e.target.value; save(); render(); });
@@ -4141,7 +4164,7 @@ async function loadLive() {
     else if (HOSTED) { MODE = "remote"; $("src").textContent = "Нужен код доступа"; showGate(); return; }
     else { $("src").textContent = `Снимок от ${SNAPSHOT.at}. Нет подключения к базе — нажмите «Обновить» или откройте сайт в Claude на компьютере.`; return; }
     applyRole();
-    data = { comp: d.comp || { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: d.sppnm || [], fbk: d.fbk || [], mseason: d.mseason || [], shipwh: d.shipwh || [], ordregd: d.ordregd || [], ordreg: d.ordreg || [], salesnm: d.salesnm || [], salesw: d.salesw || [], splan: d.splan || [], adnm: d.adnm || [], adverts: d.adverts || [], adclusters: d.adclusters || [], adlimit: d.adlimit || [], addecisions: d.addecisions || [], opex: d.opex || [], stock_at: d.stock_at || [], cabinets: d.cabinets || [], weeks: d.weeks || [], pulse: d.pulse || [], products: d.products || [], sizes: d.sizes || [], signals: d.signals || [], penalties: d.penalties || [], penrows: d.penrows || [], uprice: d.uprice || [], supplies: d.supplies || [], recon: d.recon || [], sgoods: d.sgoods || [], appeals: d.appeals || [], photos: d.photos || {}, ads: d.ads || [], hourly: d.hourly || [], lost: d.lost || [], prices: d.prices || [], dims: d.dims || [], deductions: d.deductions || [], inwork: d.inwork || [], sorders: d.sorders || [], bcodes: d.bcodes || [], bcart: d.bcart || [], blabel: d.blabel || [], adgoods: d.adgoods || [] };
+    data = { comp: d.comp || { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: d.sppnm || [], fbk: d.fbk || [], mseason: d.mseason || [], shipwh: d.shipwh || [], ordregd: d.ordregd || [], ordreg: d.ordreg || [], salesnm: d.salesnm || [], salesw: d.salesw || [], splan: d.splan || [], adnm: d.adnm || [], adverts: d.adverts || [], adclusters: d.adclusters || [], adlimit: d.adlimit || [], addecisions: d.addecisions || [], opex: d.opex || [], stock_at: d.stock_at || [], cabinets: d.cabinets || [], weeks: d.weeks || [], pulse: d.pulse || [], products: d.products || [], sizes: d.sizes || [], signals: d.signals || [], penalties: d.penalties || [], penrows: d.penrows || [], uprice: d.uprice || [], supplies: d.supplies || [], recon: d.recon || [], sgoods: d.sgoods || [], appeals: d.appeals || [], tglinks: d.tglinks || [], photos: d.photos || {}, ads: d.ads || [], hourly: d.hourly || [], lost: d.lost || [], prices: d.prices || [], dims: d.dims || [], deductions: d.deductions || [], inwork: d.inwork || [], sorders: d.sorders || [], bcodes: d.bcodes || [], bcart: d.bcart || [], blabel: d.blabel || [], adgoods: d.adgoods || [] };
     live = true;
     $("src").textContent = `Живые данные из базы TOPSELL, обновлено в ${new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}`;
     if (!data.cabinets.some(c => c.id === sel.cab) && data.cabinets.length) sel.cab = data.cabinets[0].id;
@@ -4648,7 +4671,7 @@ td .addl{display:block;width:max-content;margin-left:auto}
 .whed input{min-height:32px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;padding:0 8px;width:100%;min-width:120px}
 #wh-edit{margin:6px 0 12px;padding:10px;border-radius:10px;background:var(--soft)}
 .rgsig{display:grid;gap:6px;margin:0 0 10px}.rgsig div{padding:8px 12px;border-radius:10px;background:light-dark(#fff3dc,#3a2c12);color:light-dark(#7a4a00,#ffd08a);font-size:14px}
-.ss[data-ss=comp]>:not(h2):not(.cpsoon),#cp-cnt{display:none!important}.cpsoon{padding:28px 20px;color:var(--mut);font-size:15px}.rgqs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}#rg-mx tr.rgcat td{background:var(--soft,rgba(127,127,127,.08))}#rg-mx tr.rgcat td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent)}.rgmxh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:28px 0 8px}.rgmxh h3{margin:0;font-size:18px}.rgq{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}.rgq input{min-width:220px}#rg-mx td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent);font-weight:600}#rg-mx td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}#rg-mx th,#rg-mx td{white-space:nowrap}#rg-table tr.sub td{font-size:13px}#rg-table tr.sub .m{display:block;font-size:12px;color:var(--mut)}.snli{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--rule);font-size:14px}.snli:first-of-type{border-top:0}
+.ss[data-ss=comp]>:not(h2):not(.cpsoon),#cp-cnt{display:none!important}.cpsoon{padding:28px 20px;color:var(--mut);font-size:15px}.lkt td{text-align:left;vertical-align:top}.lkt th{text-align:left}.lkt td.nw{white-space:nowrap}.lku a{color:var(--acc2);word-break:break-all;text-decoration:none}.lku a:hover{text-decoration:underline}.lku .m{display:block}.rgqs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}#rg-mx tr.rgcat td{background:var(--soft,rgba(127,127,127,.08))}#rg-mx tr.rgcat td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent)}.rgmxh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:28px 0 8px}.rgmxh h3{margin:0;font-size:18px}.rgq{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}.rgq input{min-width:220px}#rg-mx td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent);font-weight:600}#rg-mx td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}#rg-mx th,#rg-mx td{white-space:nowrap}#rg-table tr.sub td{font-size:13px}#rg-table tr.sub .m{display:block;font-size:12px;color:var(--mut)}.snli{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--rule);font-size:14px}.snli:first-of-type{border-top:0}
 .snli .pa{display:flex;gap:8px;align-items:center}.snli .pa img,.snli .pa .noimg{width:28px;height:37px;border-radius:5px;object-fit:cover;background:var(--soft)}.snli .t{font-weight:600;display:block}.snli .m{display:block;font-size:12px;color:var(--mut)}
 .snli>div:last-child{text-align:right}.snli .addl{display:block;margin-left:auto;width:max-content}
 /* ===== Design v3: «Парламент» (глубокий сине-зелёный) + золото, крупные карточки, меню для телефона ===== */
