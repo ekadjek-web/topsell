@@ -511,7 +511,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 <div id="dp-bc" hidden>
   <h2>Баркоды — этикетки для товара <span class="cnt" id="bc-cnt">0</span></h2>
   <p class="note" style="margin:-6px 0 12px">Выберите артикул — появятся его размеры с баркодами WB. На каждый отмеченный размер — одна этикетка. Скачайте этикетки в PDF для термопринтера.</p>
-  <div class="tools kztools"><label class="nokz">Артикул<select id="bc-art"></select></label><label id="bc-size-l">Размер этикетки<select id="bc-size"><option value="58x40">58 × 40 мм</option><option value="70x50">70 × 50 мм</option><option value="58x30" class="nokzo">58 × 30 мм</option><option value="a4" class="nokzo">A4, 40 на листе</option></select></label><div class="bckind" role="radiogroup" aria-label="Этикетка"><label><input type="radio" name="bckind" value="wb" checked>Штрихкод стандарт</label><label><input type="radio" name="bckind" value="kiz">2 в 1: КИЗ + штрихкод</label><select id="bc-kind" hidden><option value="wb">wb</option><option value="kiz">kiz</option></select></div>
+  <div class="tools kztools"><label>Артикул<select id="bc-art"></select></label><label id="bc-size-l">Размер этикетки<select id="bc-size"><option value="58x40">58 × 40 мм</option><option value="70x50">70 × 50 мм</option><option value="58x30" class="nokzo">58 × 30 мм</option><option value="a4" class="nokzo">A4, 40 на листе</option></select></label><div class="bckind" role="radiogroup" aria-label="Этикетка"><label><input type="radio" name="bckind" value="wb" checked>Штрихкод стандарт</label><label><input type="radio" name="bckind" value="kiz">2 в 1: КИЗ + штрихкод</label><select id="bc-kind" hidden><option value="wb">wb</option><option value="kiz">kiz</option></select></div>
     <button type="button" class="save" id="bc-pdf">Скачать этикетки PDF</button><button type="button" class="xlsbtn nokz" id="bc-xls" hidden>Excel со списком</button><span class="note" id="bc-st" style="margin:0"></span></div>
   <div class="bcreq" id="bc-req">
     <div class="bcreqv" id="bc-reqv"><div><b>Реквизиты на этикетке</b><span class="m" id="bc-req-s"></span></div><button type="button" class="lnk" id="bc-req-edit">Изменить</button></div>
@@ -3111,7 +3111,7 @@ $("bc-req-save").addEventListener("click", async () => { const b = $("bc-req-sav
 // мини-просмотр первой отмеченной этикетки
 let bcPrevT = 0;
 function bcPreview() { clearTimeout(bcPrevT); bcPrevT = setTimeout(async () => {
-  if ($("bc-kind").value === "kiz") { const w = $("bc-prevw"), L = kzLabels()[0], r = L ? L.r : bcRows[0] || bcCalc()[0]; if (!r) { w.hidden = true; return; }
+  if ($("bc-kind").value === "kiz") { const w = $("bc-prevw"), LL = kzLabels(), L = (bcRows[0] && LL.find(x => x.r.nm === bcRows[0].nm)) || (bcRows[0] ? null : LL[0]), r = L ? L.r : bcRows[0] || bcCalc()[0]; if (!r) { w.hidden = true; return; }
     try { await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"); if (L) await loadJs(BWIP); $("bc-prev").src = kzLabel(r, L ? L.code : "", bcInfo(), kzMonth(), $("kz-wash").value, ...kzSize()); w.hidden = false; } catch (e) { w.hidden = true; } return; }
   const r = bcRows.find(x => x.q > 0), w = $("bc-prevw"); if (!r) { w.hidden = true; return; }
   try { await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js");
@@ -3252,7 +3252,7 @@ function kzLabel(r, code, info, month, wash, W0 = 58, H0 = 40) {
   JsBarcode(b, r.bc, { format: "CODE128", width: 3, height: bh, displayValue: false, margin: 0 }); x.drawImage(b, bx, 1.5 * k, bw, bh);
   x.font = `${2.6 * k}px Arial, sans-serif`; x.textAlign = "center"; x.fillText(r.bc, bx + bw / 2, 1.5 * k + bh + 0.4 * k); x.textAlign = "left";
   let y = 17.4 * k; const tw = c.width - pad * 2, fit = (t, f, w, bold) => { x.font = `${bold ? "bold " : ""}${f}px Arial, sans-serif`; while (f > 1.5 * k && x.measureText(t).width > w) { f -= 0.1 * k; x.font = `${bold ? "bold " : ""}${f}px Arial, sans-serif`; } let s = t; while (s.length > 2 && x.measureText(s).width > w) s = s.slice(0, -2) + "…"; return s; };
-  const title = r.title || subj1(r.subj) || "";
+  const title = subj1(r.subj) || r.title || "";
   if (title) { x.fillText(fit(title, 2.7 * k, tw, true), pad, y); y += 3.4 * k; }
   const eacW = 8.5 * k, lw = tw - eacW - 2 * k;
   const ln = [r.comp && `Состав: ${r.comp}`, `Артикул: ${r.nm}`, r.brand && `Бренд: ${r.brand}`].filter(Boolean), bw2 = wash ? tw * 0.56 : tw;
