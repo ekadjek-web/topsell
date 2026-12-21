@@ -581,13 +581,7 @@ const PROJECT = "ureaipxdeyocfjckstfb";
 const CAB = "213d7a72-2a06-4470-9fa6-83378d9a99bc";
 // Снимок 8 недель от 18.12.2026 21:50 — показывается, пока страница не получила живые данные из базы
 const W = (a) => ({ cabinet_id: CAB, period_from: a[0], period_to: a[1], revenue: a[2], sales_qty: a[3], deliveries_qty: a[4], buyout_pct: a[5], tax_base: a[6], to_pay: a[7], compensations: a[8], mp_expenses: a[9], commission_acq: a[10], logistics: a[11], logistics_sales: a[12], logistics_cancel: a[13], logistics_returns: a[14], storage: a[15], acceptance: 0, penalties: a[16], deductions: a[17], cogs: a[18], tax: a[19], opex: 0, net_profit: a[20] });
-const SNAPSHOT = {
-  at: "—",
-  cabinets: [],
-  weeks: [],
-  pulse: [], products: [], sizes: [], signals: [],
-  penalties: []
-};
+const SNAPSHOT = {};
 const QUERY = `select app_data() as data`;   // весь набор данных собирает функция app_data() в базе (та же, что отдаёт сайт по коду)
 
 const $ = id => document.getElementById(id);
@@ -3121,6 +3115,30 @@ function bcEac(x, X, Y, W, H) { // знак ЕАС: Е, А (как П с пер�
   const A = X + lw + gap; x.fillRect(A, Y, t, H); x.fillRect(A + lw - t, Y, t, H); x.fillRect(A, Y, lw, t); x.fillRect(A, Y + (H - t) / 2, lw, t);
   const C = X + (lw + gap) * 2; x.fillRect(C, Y, t, H); x.fillRect(C, Y, lw, t); x.fillRect(C, Y + H - t, lw, t);
 }
+// значки ухода для стандартной этикетки (как на образце): ЕАС, стирка 30° (деликатная), не сушить в барабане, глажка одной точкой, не отбеливать
+function careBlock(x, X, Y, cw, ch, wash) {
+  x.save(); x.strokeStyle = "#000"; x.fillStyle = "#000"; x.lineJoin = "round"; x.lineCap = "round";
+  const lw = Math.max(1.5, ch * 0.065); x.lineWidth = lw; const g = cw * 0.12, w = cw - g * 2, h = ch * 0.78;
+  const cell = (i, j) => [X + i * cw + g, Y + j * ch + (ch - h) / 2];
+  // ЕАС
+  { const [a, b] = cell(0, 0); bcEac(x, a, b + h * 0.08, w, h * 0.84); }
+  // таз 30° с чертой снизу
+  { const [a, b] = cell(1, 0), hh = h * 0.78; x.beginPath(); x.moveTo(a, b + hh * 0.15); x.lineTo(a + w * 0.1, b + hh); x.lineTo(a + w * 0.9, b + hh); x.lineTo(a + w, b + hh * 0.15); x.stroke();
+    x.beginPath(); x.moveTo(a + w * 0.03, b + hh * 0.28); for (let i = 1; i <= 4; i++) x.quadraticCurveTo(a + w * (0.125 * (2 * i - 1)), b + hh * (i % 2 ? 0.12 : 0.42), a + w * 0.25 * i - (i === 4 ? w * 0.03 : 0), b + hh * 0.28); x.stroke();
+    x.beginPath(); x.moveTo(a + w * 0.08, b + h * 0.98); x.lineTo(a + w * 0.92, b + h * 0.98); x.stroke();
+    x.font = `${hh * 0.46}px Arial, sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(String(wash || 30), a + w / 2, b + hh * 0.64); }
+  // не сушить в барабане: квадрат, круг, крест
+  { const [a, b] = cell(0, 1), q = Math.min(w, h), ox = a + (w - q) / 2; x.strokeRect(ox, b, q, q); x.beginPath(); x.arc(ox + q / 2, b + q / 2, q * 0.36, 0, Math.PI * 2); x.stroke();
+    x.beginPath(); x.moveTo(ox - q * 0.06, b - q * 0.06); x.lineTo(ox + q * 1.06, b + q * 1.06); x.moveTo(ox + q * 1.06, b - q * 0.06); x.lineTo(ox - q * 0.06, b + q * 1.06); x.stroke(); }
+  // утюг с одной точкой
+  { const [a, b] = cell(1, 1), y1 = b + h * 0.42, y2 = b + h * 0.85; x.beginPath(); x.moveTo(a, y2); x.lineTo(a + w, y2); x.lineTo(a + w * 0.94, y1); x.lineTo(a + w * 0.38, y1); x.quadraticCurveTo(a + w * 0.08, y1 + h * 0.04, a, y2); x.closePath(); x.stroke();
+    x.beginPath(); x.moveTo(a + w * 0.5, y1); x.quadraticCurveTo(a + w * 0.5, b + h * 0.14, a + w * 0.7, b + h * 0.14); x.lineTo(a + w * 0.8, b + h * 0.14); x.quadraticCurveTo(a + w * 0.92, b + h * 0.14, a + w * 0.92, y1); x.stroke();
+    x.beginPath(); x.arc(a + w * 0.62, (y1 + y2) / 2, Math.max(1.5, h * 0.07), 0, Math.PI * 2); x.fill(); }
+  // не отбеливать: треугольник с крестом, по центру третьего ряда
+  { const a = X + cw / 2 - w / 2, b = Y + 2 * ch + (ch - h) / 2; x.beginPath(); x.moveTo(a + w / 2, b); x.lineTo(a + w, b + h); x.lineTo(a, b + h); x.closePath(); x.stroke();
+    x.beginPath(); x.moveTo(a + w * 0.1, b + h * 0.12); x.lineTo(a + w * 0.9, b + h * 1.02); x.moveTo(a + w * 0.9, b + h * 0.12); x.lineTo(a + w * 0.1, b + h * 1.02); x.stroke(); }
+  x.restore();
+}
 // категория WB во множественном числе → единственное для этикетки
 const SUBJ1 = { "Платья": "Платье", "Кофты": "Кофта", "Рубашки": "Рубашка", "Брюки": "Брюки", "Костюмы": "Костюм", "Туники": "Туника", "Блузки": "Блузка", "Юбки": "Юбка", "Жакеты": "Жакет", "Пиджаки": "Пиджак", "Жилеты": "Жилет", "Футболки": "Футболка", "Свитеры": "Свитер", "Джемперы": "Джемпер", "Кардиганы": "Кардиган", "Водолазки": "Водолазка", "Лонгсливы": "Лонгслив", "Худи": "Худи", "Толстовки": "Толстовка", "Свитшоты": "Свитшот", "Пальто": "Пальто", "Куртки": "Куртка", "Пуховики": "Пуховик", "Плащи": "Плащ", "Тренчи": "Тренч", "Шорты": "Шорты", "Джинсы": "Джинсы", "Леггинсы": "Леггинсы", "Комбинезоны": "Комбинезон", "Сарафаны": "Сарафан", "Халаты": "Халат", "Пижамы": "Пижама", "Топы": "Топ", "Майки": "Майка", "Шарфы": "Шарф", "Платки": "Платок", "Шапки": "Шапка" };
 const subj1 = s => { s = String(s || "").trim(); if (SUBJ1[s]) return SUBJ1[s]; const w = s.split(" "); const f = w[0];
@@ -3139,14 +3157,14 @@ function bcLabel(r, wmm, hmm, info, day) {
   if (info.seller) { x.fillText(info.seller, c.width / 2, y); y += cf + 0.4 * k; }
   x.textAlign = "left";
   // строки слева, справа — знак EAC
-  const eacW = (hmm >= 40 ? 10 : 8) * k, tw = W - eacW - 1.5 * k;
+  const avail0 = c.height - y - 1 * k, ch = Math.min((hmm >= 40 ? 6.4 : 4.6) * k, avail0 / 3), cw = ch * 1.15, eacW = cw * 2, tw = W - eacW - 1.2 * k;
   const lines = [subj1(r.subj), `Артикул: ${r.vc}`, r.color && `Цвет: ${r.color}`, `Размер: ${r.ts || "—"}`, `Страна: ${info.country || "Кыргызстан"}`, r.brand && `Бренд: ${r.brand}`, r.comp && `Состав: ${r.comp}`, `Дата производства: ${day}`, info.address && `Адрес поставщика: ${info.address}`].filter(Boolean);
   const wrap = (t, f, w) => { x.font = `${f}px Arial, sans-serif`; const out = []; let cur = ""; for (const wd of String(t).split(/\s+/)) { const tryS = cur ? cur + " " + wd : wd; if (x.measureText(tryS).width <= w || !cur) cur = tryS; else { out.push(cur); cur = wd; } } if (cur) out.push(cur); return out; };
   const avail = c.height - y - 1 * k; let f = 2.5 * k, rows;
-  for (; f > 1.4 * k; f -= 0.1 * k) { rows = []; lines.forEach((l, i) => rows.push(...wrap(l, f, i < 6 ? tw : W))); if (rows.length * f * 1.12 <= avail) break; }
+  for (; f > 1.4 * k; f -= 0.1 * k) { rows = []; lines.forEach(l => rows.push(...wrap(l, f, tw))); if (rows.length * f * 1.12 <= avail) break; }
   x.font = `${f}px Arial, sans-serif`; const top = y;
-  rows.forEach(t => { let s = t; while (s.length > 2 && x.measureText(s).width > W) s = s.slice(0, -2) + "…"; x.fillText(s, pad, y); y += f * 1.12; });
-  bcEac(x, c.width - pad - eacW, top + 0.6 * k, eacW, eacW * 0.62);
+  rows.forEach(t => { let s = t; while (s.length > 2 && x.measureText(s).width > tw) s = s.slice(0, -2) + "…"; x.fillText(s, pad, y); y += f * 1.12; });
+  careBlock(x, c.width - pad - eacW, top + 0.2 * k, cw, ch, 30);
   return c.toDataURL("image/png");
 }
 /* ---------- 2 в 1: КИЗ (DataMatrix) + штрихкод WB, 58 × 40 ---------- */
