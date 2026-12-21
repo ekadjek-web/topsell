@@ -1917,7 +1917,7 @@ function renderShipEdit() {
 function shipRowsFromEdit() { return [...$("wh-edit").querySelectorAll("tbody tr")].map(tr => { const o = {}; for (const el of tr.querySelectorAll(".whin")) o[el.dataset.k] = el.value.trim() || null; return o; }).filter(r => r.name); }
 
 /* ---- РНП: заказы по регионам ---- */
-const RG = { per: "today", open: new Set(), q: "", mx: null };
+const RG = { per: "today", open: new Set(), q: "", mx: null, cat: "", shut: new Set() };
 function renderRegions() {
   const box = $("p-reg"); if (!box) return;
   const cab = sel.cab, rows = (data.ordregd || []).filter(o => o.cabinet_id === cab).map(o => ({ ...o, d: String(o.d).slice(0, 10), h: N(o.h) }));
@@ -1953,22 +1953,38 @@ function renderRegions() {
         (op ? regs.map(([r, y]) => { const top = [...agg(cur.filter(o => o.r === r), o => String(o.nm)).entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 4).map(([nm, z]) => `${esc(info.get(nm) || nm)} — ${z.n}`).join(", ");
           return `<tr class="sub"><td style="padding-left:28px">${esc(r)}<span class="m">${top}</span></td><td>${fmt(y.n)}</td><td>${dl(y.n, RP.get(r)?.n)}</td><td>${fmt(y.s)}</td><td>${T ? Math.round(y.n / T * 100) : 0} %</td><td></td></tr>`; }).join("") : ""); }).join("") +
     `</tbody></table></div>` +
-    `<div class="rgmxh"><h3>Артикулы по округам, % заказов</h3><label class="rgq">Артикул<input type="search" id="rg-q" placeholder="Поиск по артикулу" value="${esc(RG.q)}"></label></div>` +
+    `<div class="rgmxh"><h3>Артикулы по округам, % заказов</h3><div class="rgqs"><label class="rgq">Категория<select id="rg-cat"></select></label><label class="rgq">Артикул<input type="search" id="rg-q" placeholder="Поиск по артикулу" value="${esc(RG.q)}"></label></div></div>` +
     `<p class="note" style="margin:-2px 0 10px">Какая доля заказов артикула за этот период пришла из каждого округа. Строка в сумме даёт 100 %. Чем темнее клетка, тем больше доля.</p><div class="scroll"><table class="num adt rgmx" id="rg-mx"></table></div>`;
   const byNm = new Map(); for (const o of cur) { const k = String(o.nm), m = byNm.get(k) || new Map(); m.set(whCluster(o.r), (m.get(whCluster(o.r)) || 0) + N(o.n)); byNm.set(k, m); }
-  RG.mx = { cls: cl.map(([c]) => c), rows: [...byNm.entries()].map(([nm, m]) => ({ nm, vc: info.get(nm) || nm, m, t: [...m.values()].reduce((a, b) => a + b, 0) })).sort((a, b) => b.t - a.t) };
+  const subjOf = new Map(); for (const p of [...(data.products || []), ...(data.prices || []), ...(data.dims || [])]) if (p.cabinet_id === cab && p.subject && !subjOf.has(String(p.nm_id))) subjOf.set(String(p.nm_id), p.subject);
+  RG.mx = { cls: cl.map(([c]) => c), rows: [...byNm.entries()].map(([nm, m]) => ({ nm, vc: info.get(nm) || nm, cat: subjOf.get(nm) || "Без категории", m, t: [...m.values()].reduce((a, b) => a + b, 0) })).sort((a, b) => b.t - a.t) };
   renderRegMx();
 }
 function renderRegMx() {
   const el = $("rg-mx"); if (!el || !RG.mx) return;
-  const { cls, rows } = RG.mx, q = RG.q.trim().toLowerCase(), list = rows.filter(r => !q || String(r.vc).toLowerCase().includes(q) || r.nm.includes(q));
-  el.innerHTML = `<thead><tr><th>Артикул</th><th>Заказы</th>${cls.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>` +
-    (list.length ? list.map(r => `<tr><td><b>${esc(r.vc)}</b><span class="m">WB ${esc(r.nm)}</span></td><td><b>${fmt(r.t)}</b></td>${cls.map(c => { const v = r.m.get(c) || 0, p = r.t ? Math.round(v / r.t * 100) : 0;
-      return `<td class="mxc" style="--a:${r.t ? (v / r.t).toFixed(2) : 0}" title="${esc(c)}: ${fmt(v)} из ${fmt(r.t)}">${v ? p + " %" : "—"}</td>`; }).join("")}</tr>`).join("") : `<tr><td colspan="${cls.length + 2}" class="m">Нет артикулов по этому поиску.</td></tr>`) + `</tbody>`;
+  const { cls, rows } = RG.mx, q = RG.q.trim().toLowerCase();
+  // категории: по убыванию заказов
+  const ct = new Map(); for (const r of rows) ct.set(r.cat, (ct.get(r.cat) || 0) + r.t);
+  const nc = c => c === "Без категории" ? 1 : 0, cats = [...ct.entries()].sort((a, b) => nc(a[0]) - nc(b[0]) || b[1] - a[1] || a[0].localeCompare(b[0], "ru")).map(([c]) => c);
+  if (RG.cat && !ct.has(RG.cat)) RG.cat = "";
+  const cs = $("rg-cat"); if (cs) cs.innerHTML = `<option value="">Все категории (${rows.length})</option>` + cats.map(c => `<option value="${esc(c)}"${c === RG.cat ? " selected" : ""}>${esc(c)} (${rows.filter(r => r.cat === c).length})</option>`).join("");
+  const list = rows.filter(r => (!RG.cat || r.cat === RG.cat) && (!q || String(r.vc).toLowerCase().includes(q) || r.nm.includes(q)));
+  const cells = (m, t) => cls.map(c => { const v = m.get(c) || 0, p = t ? Math.round(v / t * 100) : 0;
+    return `<td class="mxc" style="--a:${t ? (v / t).toFixed(2) : 0}" title="${esc(c)}: ${fmt(v)} из ${fmt(t)}">${v ? p + " %" : "—"}</td>`; }).join("");
+  const body = cats.map(c => { const l = list.filter(r => r.cat === c); if (!l.length) return "";
+    const m = new Map(); let t = 0; for (const r of l) { t += r.t; for (const [k, v] of r.m) m.set(k, (m.get(k) || 0) + v); }
+    const op = !!q || !RG.shut.has(c);
+    return `<tr class="clk rgcat" data-cat="${esc(c)}" tabindex="0" aria-expanded="${op}" title="Свернуть или раскрыть категорию"><td><b>${esc(c)}</b> <span class="chev">${op ? "▾" : "▸"}</span><span class="m">${l.length} арт.</span></td><td><b>${fmt(t)}</b></td>${cells(m, t)}</tr>` +
+      (op ? l.map(r => `<tr><td style="padding-left:28px"><b>${esc(r.vc)}</b><span class="m">WB ${esc(r.nm)}</span></td><td><b>${fmt(r.t)}</b></td>${cells(r.m, r.t)}</tr>`).join("") : ""); }).join("");
+  el.innerHTML = `<thead><tr><th>Категория · артикул</th><th>Заказы</th>${cls.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>` +
+    (body || `<tr><td colspan="${cls.length + 2}" class="m">Нет артикулов по этому поиску.</td></tr>`) + `</tbody>`;
 }
 $("p-reg").addEventListener("input", e => { if (e.target.id === "rg-q") { RG.q = e.target.value; renderRegMx(); } });
+$("p-reg").addEventListener("change", e => { if (e.target.id === "rg-cat") { RG.cat = e.target.value; renderRegMx(); } });
+$("p-reg").addEventListener("keydown", e => { const tr = e.target.closest && e.target.closest("tr.rgcat"); if (tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tr.click(); } });
 $("p-reg").addEventListener("click", e => {
   const b = e.target.closest("#rg-per button[data-p]"); if (b) { RG.per = b.dataset.p; RG.picked = true; renderRegions(); return; }
+  const tc = e.target.closest("tr.rgcat"); if (tc) { const c = tc.dataset.cat; RG.shut.has(c) ? RG.shut.delete(c) : RG.shut.add(c); renderRegMx(); return; }
   const tr = e.target.closest("tr.rgc"); if (tr) { const c = tr.dataset.c; RG.open.has(c) ? RG.open.delete(c) : RG.open.add(c); renderRegions(); }
 });
 
@@ -4631,7 +4647,7 @@ td .addl{display:block;width:max-content;margin-left:auto}
 .whed input{min-height:32px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;padding:0 8px;width:100%;min-width:120px}
 #wh-edit{margin:6px 0 12px;padding:10px;border-radius:10px;background:var(--soft)}
 .rgsig{display:grid;gap:6px;margin:0 0 10px}.rgsig div{padding:8px 12px;border-radius:10px;background:light-dark(#fff3dc,#3a2c12);color:light-dark(#7a4a00,#ffd08a);font-size:14px}
-.rgmxh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:28px 0 8px}.rgmxh h3{margin:0;font-size:18px}.rgq{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}.rgq input{min-width:220px}#rg-mx td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent);font-weight:600}#rg-mx td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}#rg-mx th,#rg-mx td{white-space:nowrap}#rg-table tr.sub td{font-size:13px}#rg-table tr.sub .m{display:block;font-size:12px;color:var(--mut)}.snli{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--rule);font-size:14px}.snli:first-of-type{border-top:0}
+.rgqs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}#rg-mx tr.rgcat td{background:var(--soft,rgba(127,127,127,.08))}#rg-mx tr.rgcat td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent)}.rgmxh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:28px 0 8px}.rgmxh h3{margin:0;font-size:18px}.rgq{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}.rgq input{min-width:220px}#rg-mx td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent);font-weight:600}#rg-mx td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}#rg-mx th,#rg-mx td{white-space:nowrap}#rg-table tr.sub td{font-size:13px}#rg-table tr.sub .m{display:block;font-size:12px;color:var(--mut)}.snli{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--rule);font-size:14px}.snli:first-of-type{border-top:0}
 .snli .pa{display:flex;gap:8px;align-items:center}.snli .pa img,.snli .pa .noimg{width:28px;height:37px;border-radius:5px;object-fit:cover;background:var(--soft)}.snli .t{font-weight:600;display:block}.snli .m{display:block;font-size:12px;color:var(--mut)}
 .snli>div:last-child{text-align:right}.snli .addl{display:block;margin-left:auto;width:max-content}
 /* ===== Design v3: «Парламент» (глубокий сине-зелёный) + золото, крупные карточки, меню для телефона ===== */
