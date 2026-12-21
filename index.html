@@ -3344,6 +3344,8 @@ let ME = { role: "owner", name: "" }, MODE = "mcp";
 const getCode = () => { try { return localStorage.getItem("sl-code") || ""; } catch (e) { return ""; } };
 const setCode = c => { try { c ? localStorage.setItem("sl-code", c) : localStorage.removeItem("sl-code"); } catch (e) {} };
 (() => { const u = new URL(location.href), k = u.searchParams.get("k"); if (k) { setCode(k.trim()); u.searchParams.delete("k"); history.replaceState(null, "", u.pathname + (u.search || "") + u.hash); } })();
+// пока вкладка открыта и видна — раз в 2 минуты отмечаемся на сервере («на сайте сейчас» в Доступах)
+setInterval(() => { if (MODE === "remote" && getCode() && document.visibilityState === "visible") remote("me").catch(() => {}); }, 120e3);
 async function remote(action, args = {}) {
   const r = await fetch(API_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) });
   const j = await r.json().catch(() => ({}));
@@ -3434,7 +3436,7 @@ function renderTeam() {
   $("team-list").innerHTML = teamCache.length ? `<table class="num tml"><thead><tr><th>Сотрудник</th><th>Роль и разделы</th><th>Кабинеты</th><th>Был на сайте</th><th></th></tr></thead><tbody>` +
     teamCache.map(t => { const r = roleOf(t), ps = t.role === "owner" ? "всё" : t.perms ? (t.perms.s || []).map(k => sl.get(k)).join(", ") + (t.perms.edit === false ? " · только просмотр" : "") : "все разделы";
       return `<tr class="${t.active ? "" : "off"}"><td><b>${esc(t.name)}</b><small>${t.active ? "ссылка …" + esc(t.hint || "") : "отключён"}</small></td><td><b>${esc(ROLES[r][0])}</b><small>${esc(ps)}</small></td><td>${t.role === "owner" ? "все" : (t.cabinets || []).map(c => esc(cn.get(c) || "—")).join(", ") || "—"}</td>
-      <td>${t.last_seen_at ? new Date(t.last_seen_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "ещё не входил"}</td>
+      <td>${t.last_seen_at && Date.now() - new Date(t.last_seen_at) < 4 * 60e3 ? '<span class="pill ok">на сайте сейчас</span>' : t.last_seen_at ? new Date(t.last_seen_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "ещё не входил"}</td>
       <td class="tact">${t.active ? `<button type="button" class="tme" data-id="${esc(t.id)}">Изменить</button><button type="button" class="tmr" data-id="${esc(t.id)}">Новая ссылка</button>` : ""}<button type="button" class="tmt" data-id="${esc(t.id)}" data-on="${t.active ? 0 : 1}">${t.active ? "Отключить" : "Включить"}</button></td></tr>`; }).join("") + "</tbody></table>"
     : '<p class="note">Пока никого. Добавьте первого сотрудника ниже.</p>';
 }
