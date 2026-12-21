@@ -511,7 +511,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 <div id="dp-bc" hidden>
   <h2>Баркоды — этикетки для товара <span class="cnt" id="bc-cnt">0</span></h2>
   <p class="note" style="margin:-6px 0 12px">Выберите артикул — появятся его размеры с баркодами WB. На каждый отмеченный размер — одна этикетка. Скачайте этикетки в PDF для термопринтера.</p>
-  <div class="tools kztools"><label class="nokz">Артикул<select id="bc-art"></select></label><label id="bc-size-l" class="nokz">Размер этикетки<select id="bc-size"><option value="58x40">58 × 40 мм</option><option value="58x30">58 × 30 мм</option><option value="a4">A4, 40 на листе</option></select></label><div class="bckind" role="radiogroup" aria-label="Этикетка"><label><input type="radio" name="bckind" value="wb" checked>Штрихкод стандарт</label><label><input type="radio" name="bckind" value="kiz">2 в 1: КИЗ + штрихкод</label><select id="bc-kind" hidden><option value="wb">wb</option><option value="kiz">kiz</option></select></div>
+  <div class="tools kztools"><label class="nokz">Артикул<select id="bc-art"></select></label><label id="bc-size-l">Размер этикетки<select id="bc-size"><option value="58x40">58 × 40 мм</option><option value="70x50">70 × 50 мм</option><option value="58x30" class="nokzo">58 × 30 мм</option><option value="a4" class="nokzo">A4, 40 на листе</option></select></label><div class="bckind" role="radiogroup" aria-label="Этикетка"><label><input type="radio" name="bckind" value="wb" checked>Штрихкод стандарт</label><label><input type="radio" name="bckind" value="kiz">2 в 1: КИЗ + штрихкод</label><select id="bc-kind" hidden><option value="wb">wb</option><option value="kiz">kiz</option></select></div>
     <button type="button" class="save" id="bc-pdf">Скачать этикетки PDF</button><button type="button" class="xlsbtn nokz" id="bc-xls" hidden>Excel со списком</button><span class="note" id="bc-st" style="margin:0"></span></div>
   <div class="bcreq" id="bc-req">
     <div class="bcreqv" id="bc-reqv"><div><b>Реквизиты на этикетке</b><span class="m" id="bc-req-s"></span></div><button type="button" class="lnk" id="bc-req-edit">Изменить</button></div>
@@ -3096,7 +3096,7 @@ $("bc-req-save").addEventListener("click", async () => { const b = $("bc-req-sav
 let bcPrevT = 0;
 function bcPreview() { clearTimeout(bcPrevT); bcPrevT = setTimeout(async () => {
   if ($("bc-kind").value === "kiz") { const w = $("bc-prevw"), L = kzLabels()[0], r = L ? L.r : bcRows[0] || bcCalc()[0]; if (!r) { w.hidden = true; return; }
-    try { await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"); if (L) await loadJs(BWIP); $("bc-prev").src = kzLabel(r, L ? L.code : "", bcInfo(), kzMonth(), $("kz-wash").value); w.hidden = false; } catch (e) { w.hidden = true; } return; }
+    try { await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"); if (L) await loadJs(BWIP); $("bc-prev").src = kzLabel(r, L ? L.code : "", bcInfo(), kzMonth(), $("kz-wash").value, ...kzSize()); w.hidden = false; } catch (e) { w.hidden = true; } return; }
   const r = bcRows.find(x => x.q > 0), w = $("bc-prevw"); if (!r) { w.hidden = true; return; }
   try { await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js");
     const I = bcInfo(), ed = !$("bc-reqe").hidden, v = ed ? { seller: $("bc-seller").value.trim() || I.seller, address: $("bc-addr").value.trim(), country: $("bc-country").value.trim() || I.country } : I;
@@ -3192,7 +3192,7 @@ function kzParse(text) {
 const kzText = c => "^FNC1" + c.replace(/\^/g, "^094").replace(/\x1d/g, "^FNC1");
 function kzLabels() { const m = kzMap(), by = new Map(bcCalc().map(r => [r.k, r])); return KZ.codes.map(x => ({ ...x, r: by.get(m[x.gtin]) })).filter(x => x.r); }
 function renderKz() {
-  const on = $("bc-kind").value === "kiz"; $("kz-box").hidden = !on; $("dp-bc").classList.toggle("kizmode", on);
+  const on = $("bc-kind").value === "kiz"; $("kz-box").hidden = !on; $("dp-bc").classList.toggle("kizmode", on); for (const o of $("bc-size").querySelectorAll(".nokzo")) o.disabled = on; if (on && !["58x40", "70x50"].includes($("bc-size").value)) $("bc-size").value = "58x40";
   if (!on) return;
   if (!$("kz-month").value) $("kz-month").value = localISO(new Date());
   const g = new Map(); for (const x of KZ.codes) g.set(x.gtin, (g.get(x.gtin) || 0) + 1);
@@ -3224,8 +3224,9 @@ function kzIcons(x, X, Y, h, wash) { // значки ухода: стирка (�
   const X3 = X2 + h * 0.9 + h * 0.45 + h * 0.45; x.beginPath(); x.arc(X3, Y + h / 2, h * 0.45, 0, Math.PI * 2); x.stroke(); x.font = `bold ${h * 0.5}px Arial, sans-serif`; x.fillText("P", X3, Y + h * 0.53);
   x.restore(); return X3 + h * 0.45;
 }
-function kzLabel(r, code, info, month, wash) {
-  const k = 12, W0 = 58, H0 = 40, c = document.createElement("canvas"); c.width = W0 * k; c.height = H0 * k; const x = c.getContext("2d");
+function kzSize() { const v = $("bc-size").value; return v === "70x50" ? [70, 50] : [58, 40]; }
+function kzLabel(r, code, info, month, wash, W0 = 58, H0 = 40) {
+  const k = 12 * Math.min(W0 / 58, H0 / 40), c = document.createElement("canvas"); c.width = W0 * 12; c.height = H0 * 12; const x = c.getContext("2d");
   x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.fillStyle = "#000"; x.textBaseline = "top"; x.imageSmoothingEnabled = false;
   const pad = 2 * k, dm = 14.5 * k;
   if (code) { const d = document.createElement("canvas"), o = { bcid: "datamatrix", text: kzText(code), parsefnc: true, scale: 1, padding: 0 }; bwipjs.toCanvas(d, o);
@@ -3286,8 +3287,8 @@ async function kzPdf() {
     await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"); await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"); await loadJs(BWIP);
     const { jsPDF } = window.jspdf, cab = (data.cabinets.find(c => c.id === sel.cab) || {}).name || "", info = bcInfo(), month = kzMonth(), wash = $("kz-wash").value;
     const cmp = (p, q) => String(p.r.vc).localeCompare(String(q.r.vc), "ru", { numeric: true }) || String(p.r.ts).localeCompare(String(q.r.ts), "ru", { numeric: true });
-    const pdf = new jsPDF({ unit: "mm", format: [58, 40], orientation: "landscape", compress: true }); let n = 0;
-    for (const L of list.sort(cmp)) { if (n) pdf.addPage([58, 40], "landscape"); pdf.addImage(kzLabel(L.r, L.code, info, month, wash), "PNG", 0, 0, 58, 40, undefined, "FAST"); n++; if (n % 50 === 0) { st.textContent = `Готовлю… ${n} из ${list.length}`; await new Promise(r => setTimeout(r)); } }
+    const [w, h] = kzSize(), pdf = new jsPDF({ unit: "mm", format: [w, h], orientation: "landscape", compress: true }); let n = 0;
+    for (const L of list.sort(cmp)) { if (n) pdf.addPage([w, h], "landscape"); pdf.addImage(kzLabel(L.r, L.code, info, month, wash, w, h), "PNG", 0, 0, w, h, undefined, "FAST"); n++; if (n % 50 === 0) { st.textContent = `Готовлю… ${n} из ${list.length}`; await new Promise(r => setTimeout(r)); } }
     const blob = pdf.output("blob"), name = `Этикетки 2в1 ${cab} ${new Date().toISOString().slice(0, 10)}.pdf`;
     if (dlApi) await dlApi.save({ filename: name, data: blob }); else { const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; a.click(); }
     st.textContent = `Готово: ${fmt(n)} этикеток.`;
@@ -4874,7 +4875,7 @@ a.hd-card:hover .hd-go{border-color:var(--acc2);color:var(--acc2)}
 .kzhead{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}.kzhead .m{display:block;color:var(--mut);font-size:13px;margin-top:4px;max-width:70ch}
 .kzfile{flex:none;cursor:pointer;padding:9px 16px;border-radius:999px;background:var(--acc2);color:#fff;font-weight:600;font-size:14px}.kzfile input{display:none}
 .kzopts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end;margin:12px 0 8px}.kzopts label{display:flex;flex-direction:column;font-size:13px;color:var(--mut);gap:4px}
-#kz-gt select{max-width:100%}.bckind{display:flex;gap:8px;flex-wrap:wrap;align-self:end}.bckind label{display:flex;align-items:center;gap:7px;height:40px;box-sizing:border-box;padding:0 12px!important;margin:0!important;border:1px solid var(--rule);border-radius:10px;cursor:pointer;font-size:13px!important;font-weight:500;line-height:1;color:var(--ink)!important;background:var(--panel);white-space:nowrap}.bckind label:has(input:checked){border-color:var(--acc2);box-shadow:0 0 0 1px var(--acc2)}.bckind input{accent-color:var(--acc2);margin:0;width:14px!important;height:14px!important;min-width:0;padding:0;flex:none;box-shadow:none}.bckind label{flex-direction:row!important;width:auto!important}.kizmode .nokz:not(.kztools>label),.kizmode .bcleft>.scroll{display:none!important}.kizmode .kztools>label.nokz{visibility:hidden}.bcleft{min-width:0}.bcleft>.kzbox{margin-top:0}
+#kz-gt select{max-width:100%}.bckind{display:flex;gap:8px;flex-wrap:wrap;align-self:end}.bckind label{display:flex;align-items:center;gap:7px;height:40px;box-sizing:border-box;padding:0 12px!important;margin:0!important;border:1px solid var(--rule);border-radius:10px;cursor:pointer;font-size:13px!important;font-weight:500;line-height:1;color:var(--ink)!important;background:var(--panel);white-space:nowrap}.bckind label:has(input:checked){border-color:var(--acc2);box-shadow:0 0 0 1px var(--acc2)}.bckind input{accent-color:var(--acc2);margin:0;width:14px!important;height:14px!important;min-width:0;padding:0;flex:none;box-shadow:none}.bckind label{flex-direction:row!important;width:auto!important}.kizmode .nokz:not(.kztools>label),.kizmode .bcleft>.scroll{display:none!important}.kizmode .kztools>label.nokz{visibility:hidden}.kizmode .nokzo{display:none}.bcleft{min-width:0}.bcleft>.kzbox{margin-top:0}
 @media(max-width:700px){.kzhead{flex-direction:column}}
 </style>
 </body>
