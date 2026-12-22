@@ -234,12 +234,9 @@ tr.res td{font-weight:700;border-top:2px solid var(--ink)}
   </div>
 </div>
 <div class="ss" data-ss="recon" data-t="Акт сверки">
-  <div class="rch"><h2 style="margin:0 0 4px">Акт сверки по кабинету</h2><button type="button" class="pdfbtn" id="rc-xls">Скачать акт сверки (Excel)</button></div>
+  <div class="rch"><h2 style="margin:0 0 4px">Акт сверки по кабинету</h2></div>
   <p class="sub" id="rc-sub" style="font-size:14px">Все еженедельные отчёты WB по кабинету: сколько начислено за товар, сколько удержано и сколько к оплате. Сверьте «Итого к оплате» с выплатами на счёт — в Excel есть колонка «Выплачено» и автоматическая разница.</p>
   <div class="tblwrap"><table class="num rcact" id="rc-act"></table></div>
-  <p class="note" id="rc-note"></p>
-  <details class="rcdet"><summary>Подробно по статьям каждого отчёта</summary>
-  <div class="tblwrap utwrap"><table class="num rc" id="rc-table"></table></div></details>
 </div>
 </section>
 
@@ -2278,6 +2275,8 @@ function reportPages(detail = false) {
     chunks.forEach((c, i) => { const last = i === chunks.length - 1;
       pages.push(`<div>${head()}${i ? "" : `<h2 class="h2s">Артикулы${detail ? ` <small>· все ${prods.length} арт. с разбивкой по размерам</small>` : ""}${rest.length ? ` <small>· ${list.length} из ${prods.length}: все убыточные и крупнейшие по выручке</small>` : ""}</h2>`}${th}${c.join("")}${last ? restRow : ""}</tbody></table>${last ? fnote : ""}${foot()}</div>`); });
   }
+  const act = actPdfHtml(String(w.period_to).slice(0, 10));
+  if (act && pages.length) { const lp = pages.length - 1, k = pages[lp].lastIndexOf('<div class="pf">'); pages[lp] = k < 0 ? pages[lp] : pages[lp].slice(0, k) + act + pages[lp].slice(k); }
   return { pages, name: `${spec.kind === "month" ? "Ежемесячный отчёт " + spec.monthName : "Еженедельный отчёт " + dd(w.period_from).slice(0, 5) + "-" + dd(w.period_to).slice(0, 5)}${detail ? " детально" : ""}.pdf`.replace(/[^\p{L}\p{N} ._-]/gu, "") };
 }
 const isoPlus = (d, n) => { const t = new Date(String(d).slice(0, 10) + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
@@ -2333,7 +2332,7 @@ async function runPdf(detail) {
     host = document.createElement("div"); host.className = "rp";
     host.innerHTML = `<style>${PDF_CSS}${PDF_CSS2}</style>` + rep.pages.join("");
     document.body.appendChild(host);
-    const pgs = [...host.children].filter(x => x.tagName === "DIV");
+    placeAct(host); const pgs = [...host.children].filter(x => x.tagName === "DIV");
     pgs.forEach((p, i) => { const s = p.querySelector(".pg"); if (s) s.textContent = `Стр. ${i + 1} из ${pgs.length}`; });
     await document.fonts.ready;
     const pdf = new window.jspdf.jsPDF({ unit: "pt", format: "a4", compress: true });
@@ -2442,7 +2441,8 @@ function fullReportPages() {
     `<section class="sc todo"><h3>Что сделать на этой неделе</h3>${todo.length ? `<ol>${todo.slice(0, 7).map(x => `<li>${x}</li>`).join("")}</ol>` : "<p>Критичных задач нет — держите текущий курс.</p>"}</section>`);
   return { pages: [base.pages[0], p2, p3, p4, p5], name: `TOPSELL отчёт руководителю ${dd(w.period_from)}-${dd(w.period_to)} ${cabo.name || ""}.pdf`.replace(/[^\p{L}\p{N} ._-]/gu, "") };
 }
-const PDF_CSS2 = `.rp h2{font-size:22px;margin:0 0 4px}.rp .sc{margin-top:14px}.rp .sc h3{font-size:14px;margin:0 0 8px;color:#0a6b6f;text-transform:uppercase;letter-spacing:.04em}
+const PDF_CSS2 = `.rp .acts{margin-top:18px}.rp .acts .sub2{margin:2px 0 8px}.rp table.rcp{border-collapse:separate;border-spacing:0;width:100%;font-size:10.5px}.rp table.rcp th{padding:7px 8px;font-size:10px;text-align:center;font-weight:700;line-height:1.2}.rp table.rcp th.h1{background:#0a3d3f!important;color:#fff!important}.rp table.rcp th.h2{background:#f6e3a1!important;color:#1a1405!important}.rp table.rcp th.h3{background:#dcb046!important;color:#1a1405!important}.rp table.rcp th:first-child{border-top-left-radius:8px}.rp table.rcp th:last-child{border-top-right-radius:8px}.rp table.rcp td{padding:4px 8px;border-bottom:1px solid #eef0f2;text-align:right;white-space:nowrap}.rp table.rcp td:first-child{text-align:left}.rp table.rcp td:nth-child(2){text-align:center;color:#66707c}.rp table.rcp td.pay{background:#fdf6e0;font-weight:600}.rp table.rcp td.neg{color:#c62828;font-weight:700}.rp table.rcp tr.tot td{font-weight:800;border-top:2px solid #0a3d3f;background:#f8f9fa}
+.rp h2{font-size:22px;margin:0 0 4px}.rp .sc{margin-top:14px}.rp .sc h3{font-size:14px;margin:0 0 8px;color:#0a6b6f;text-transform:uppercase;letter-spacing:.04em}
 .rp .k4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rp .k4>div{border:1px solid #e4e8ec;border-radius:10px;padding:9px 11px}.rp .k4 span{display:block;font-size:10px;color:#66707c}.rp .k4 b{display:block;font-size:16px;margin:3px 0 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rp .k4 small{font-size:10px;color:#66707c}.rp .k4 em{font-style:normal;font-weight:600;font-size:10px}
 .rp .bl{margin:8px 0 0;padding-left:16px;font-size:11.5px;line-height:1.45}.rp .bl li{margin:3px 0}.rp .mt{margin-top:10px;font-size:10.5px}.rp .mt td,.rp .mt th{padding:5px 6px}
 .rp .wf2{margin-top:10px;font-size:11px}.rp .wf2>div{display:grid;grid-template-columns:170px 1fr 130px;gap:10px;align-items:center;padding:3px 0}.rp .wf2 i{height:9px;background:#f1f3f5;border-radius:5px;overflow:hidden}.rp .wf2 i b{display:block;height:100%;background:#e08a2c;border-radius:5px}.rp .wf2 em{font-style:normal;text-align:right;color:#4b5560}.rp .wf2 .tt{font-weight:700;border-top:1px solid #e4e8ec;margin-top:3px;padding-top:5px}
@@ -2453,7 +2453,7 @@ async function makePdf(rep, st) {
   await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
   const host = document.createElement("div"); host.className = "rp"; host.innerHTML = `<style>${PDF_CSS}${PDF_CSS2}</style>` + rep.pages.join(""); document.body.appendChild(host);
   try {
-    const pgs = [...host.children].filter(x => x.tagName === "DIV");
+    placeAct(host); const pgs = [...host.children].filter(x => x.tagName === "DIV");
     pgs.forEach((p, i) => { const s = p.querySelector(".pg"); if (s) s.textContent = `Стр. ${i + 1} из ${pgs.length}`; });
     await document.fonts.ready;
     const pdf = new window.jspdf.jsPDF({ unit: "pt", format: "a4", compress: true });
@@ -3930,17 +3930,17 @@ const acAddDays = (iso, n) => { const d = acIsoD(iso); d.setUTCDate(d.getUTCDate
 const acMonOf = iso => acAddDays(iso, -((acIsoD(iso).getUTCDay() + 6) % 7));
 const acIsoWeek = iso => { const t = acIsoD(acAddDays(acMonOf(iso), 3)), y = t.getUTCFullYear(), j4 = acIsoD(y + "-01-04"); return 1 + Math.round((t - acIsoD(acMonOf(j4.toISOString()))) / 6048e5); };
 const acDm = iso => `${String(iso).slice(8, 10)}.${String(iso).slice(5, 7)}`;
-function actRows() {
-  const rows = reconRows().map(r => ({ ...r, wbt: r.wb_total == null ? null : N(r.wb_total), mon: acMonOf(r.pf) }));
+function actRows(upto) {
+  const rows = reconRows().filter(r => !upto || String(r.pt).slice(0, 10) <= upto).map(r => ({ ...r, wbt: r.wb_total == null ? null : N(r.wb_total), mon: acMonOf(r.pf) }));
   const byMon = {}; for (const r of rows) byMon[r.mon] = (byMon[r.mon] || 0) + (r.wbt ?? r.total);
   const seen = new Set();
   for (const r of rows) { r.pay = null; if (seen.has(r.mon)) continue; seen.add(r.mon); const src = acAddDays(r.mon, -14); if (src in byMon) { r.pay = byMon[src]; r.paySrc = src; } }
-  const fut = []; if (rows.length) { const last = rows.at(-1).mon; for (let k = 1; k <= 2; k++) { const m = acAddDays(last, 7 * k), src = acAddDays(m, -14); if (src in byMon) fut.push({ mon: m, pay: byMon[src], paySrc: src }); } }
+  const fut = []; if (rows.length && !upto) { const last = rows.at(-1).mon; for (let k = 1; k <= 2; k++) { const m = acAddDays(last, 7 * k), src = acAddDays(m, -14); if (src in byMon) fut.push({ mon: m, pay: byMon[src], paySrc: src }); } }
   return { rows, fut };
 }
 function renderAct() {
   const { rows, fut } = actRows(), el = $("rc-act"); if (!el) return;
-  if (!rows.length) { el.innerHTML = ""; $("rc-note").textContent = ""; return; }
+  if (!rows.length) { el.innerHTML = ""; return; }
   const bad = r => r.wbt != null && Math.abs(r.wbt - r.total) > 1;
   const t = { total: 0, wbt: 0, pay: 0 }; for (const r of rows) { t.total += r.total; t.wbt += r.wbt ?? 0; t.pay += r.pay ?? 0; }
   const per = r => `<b>${acIsoWeek(r.pf)}</b> (${acDm(r.pf)}–${acDm(r.pt)})`;
@@ -3948,67 +3948,33 @@ function renderAct() {
     rows.map(r => `<tr><td>${per(r)}</td><td>${r.cd ? d2(r.cd) + "." + String(r.cd).slice(0, 4) : "—"}</td><td>${fmt(r.total)}</td><td class="${bad(r) ? "neg" : ""}"${bad(r) ? ` title="Расчёт по строкам отчёта и итог WB расходятся на ${fmt(r.wbt - r.total)} сом"` : ""}>${r.wbt == null ? "—" : fmt(r.wbt)}</td><td class="pay"${r.paySrc ? ` title="За неделю ${acDm(r.paySrc)}–${acDm(acAddDays(r.paySrc, 6))}"` : ""}>${r.pay == null ? "" : fmt(r.pay)}</td></tr>`).join("") +
     fut.map(f => `<tr class="fut"><td><b>${acIsoWeek(f.mon)}</b> (${acDm(f.mon)}–${acDm(acAddDays(f.mon, 6))})</td><td colspan="3">ожидается выплата за неделю ${acDm(f.paySrc)}–${acDm(acAddDays(f.paySrc, 6))}</td><td class="pay" title="Ожидается по графику WB">${fmt(f.pay)}</td></tr>`).join("") +
     `<tr class="tot"><td><b>Итого</b></td><td>${rows.length} отч.</td><td><b>${fmt(t.total)}</b></td><td><b>${fmt(t.wbt)}</b></td><td><b>${fmt(t.pay)}</b></td></tr></tbody>`;
-  const nb = rows.filter(bad).length;
-  $("rc-note").textContent = `«Итого к оплате» — наш расчёт по строкам отчёта, «по данным WB» — итог отчёта из кабинета WB${nb ? `; расходятся в ${nb} отч. (выделено красным)` : ", всё совпадает"}. «Выплаты» — по графику WB: отчёт за неделю приходит на счёт через неделю после формирования, поэтому в строке недели стоит выплата за неделю двумя строками выше. Наведите на сумму — покажет, за какую неделю она.`;
 }
 function renderRecon() {
   renderAct();
-  const rows = reconRows();
-  if (!rows.length) { $("rc-table").innerHTML = `<tbody><tr><td class="empty">${live ? "Отчётов WB по кабинету пока нет." : "Появится после нажатия «Обновить»."}</td></tr></tbody>`; return; }
-  const tot = {}; for (const [k] of RC_COLS) tot[k] = rows.reduce((t, r) => t + r[k], 0);
-  $("rc-sub").textContent = `${rows.length} отчётов WB с ${d2(rows[0].pf)}.${String(rows[0].pf).slice(2, 4)} по ${d2(rows.at(-1).pt)}.${String(rows.at(-1).pt).slice(2, 4)}. Итого к оплате за весь период — ${fmt(tot.total)} сом. Сверьте «Выплаты» с поступлениями на счёт.`;
-  $("rc-table").innerHTML = `<thead><tr><th>Отчёт WB</th><th>Период</th>${RC_COLS.map(([, t]) => `<th>${t}</th>`).join("")}</tr></thead><tbody>` +
-    rows.slice().reverse().map(r => `<tr><td><b>№ ${r.report_id}</b><small>от ${r.cd ? ddt(r.cd + "T00:00:00Z") : "—"}</small></td><td>${d2(r.pf)}–${d2(r.pt)}</td>${RC_COLS.map(([k]) => `<td class="${k === "total" ? "tt" : ""}">${fmt(r[k])}</td>`).join("")}</tr>`).join("") +
-    `<tr class="tot"><td><b>Итого</b></td><td>${rows.length} отч.</td>${RC_COLS.map(([k]) => `<td><b>${fmt(tot[k])}</b></td>`).join("")}</tr></tbody>`;
+  const rows = reconRows(), sub = $("rc-sub"); if (!sub) return;
+  if (!rows.length) { sub.textContent = live ? "Отчётов WB по кабинету пока нет." : "Появится после нажатия «Обновить»."; return; }
+  const tot = rows.reduce((t, r) => t + r.total, 0);
+  sub.textContent = `${rows.length} отчётов WB с ${d2(rows[0].pf)}.${String(rows[0].pf).slice(2, 4)} по ${d2(rows.at(-1).pt)}.${String(rows.at(-1).pt).slice(2, 4)}. Итого к оплате за весь период — ${fmt(tot)} сом. Сверьте «Выплаты» с поступлениями на счёт. Акт сверки есть и в PDF-отчёте.`;
 }
-$("rc-xls").addEventListener("click", async () => {
-  const b = $("rc-xls"), t0 = b.textContent; if (b.disabled) return; b.disabled = true; b.textContent = "Готовлю…";
-  try {
-    if (!(await waitDl())) throw new Error("скачивание недоступно");
-    await loadJs("https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js");
-    const rows = reconRows(); if (!rows.length) throw new Error("нет данных");
-    const cab = (data.cabinets.find(c => c.id === sel.cab) || {}), wb = new ExcelJS.Workbook();
-    { // лист 1 — акт сверки выплат в формате Эки, в цветах TOPSELL
-      const { rows: ar, fut } = actRows(), wa = wb.addWorksheet("Акт сверки", { views: [{ state: "frozen", ySplit: 3 }] });
-      wa.addRow([`Акт сверки выплат WB — ${cab.name || ""}`]).font = { bold: true, size: 14, color: { argb: "FF0A3D3F" } };
-      wa.addRow([`Сформирован ${new Date().toLocaleDateString("ru-RU")} в TOPSELL. Валюта: сом. Выплаты — по графику WB (отчёт за неделю приходит через неделю после формирования).`]).font = { italic: true, color: { argb: "FF66707C" } };
-      const hr = wa.getRow(3); hr.values = ["Период", "Дата отчёта", "Итого к оплате", "Итого к оплате по данным WB", "Выплаты"]; hr.height = 44;
-      const F = c => ({ type: "pattern", pattern: "solid", fgColor: { argb: c } }), thin = { style: "thin", color: { argb: "FFD9DEE2" } }, box = { top: thin, left: thin, bottom: thin, right: thin };
-      hr.eachCell((c, i) => { c.fill = F(i <= 2 ? "FF0A3D3F" : i <= 4 ? "FFF6E3A1" : "FFDCB046"); c.font = { bold: true, color: { argb: i <= 2 ? "FFFFFFFF" : "FF1A1405" } }; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; c.border = box; });
-      const all = [...ar.map(r => [`${acIsoWeek(r.pf)} (${acDm(r.pf)}-${acDm(r.pt)})`, r.cd ? acIsoD(r.cd) : null, Math.round(r.total), r.wbt == null ? null : Math.round(r.wbt), r.pay == null ? null : Math.round(r.pay)]),
-        ...fut.map(f => [`${acIsoWeek(f.mon)} (${acDm(f.mon)}-${acDm(acAddDays(f.mon, 6))}) — ожидается`, null, null, null, Math.round(f.pay)])];
-      all.forEach((v, i) => { const row = wa.getRow(4 + i); row.values = v; row.eachCell({ includeEmpty: true }, (c, j) => { c.border = box; if (j >= 3) c.numFmt = "#,##0"; if (j === 2) c.numFmt = "dd.mm.yyyy"; if (j === 5) c.fill = F("FFFDF6E0"); }); if (i >= ar.length) row.font = { italic: true, color: { argb: "FF66707C" } };
-        if (i < ar.length && ar[i].wbt != null && Math.abs(ar[i].wbt - ar[i].total) > 1) row.getCell(4).font = { color: { argb: "FFB3261E" }, bold: true }; });
-      const L = 3 + ar.length, tr = wa.getRow(4 + all.length); tr.values = ["Итого", null, { formula: `SUM(C4:C${L})` }, { formula: `SUM(D4:D${L})` }, { formula: `SUM(E4:E${L})` }];
-      tr.eachCell({ includeEmpty: true }, (c, j) => { c.font = { bold: true }; c.border = { top: { style: "medium", color: { argb: "FF0A3D3F" } } }; if (j >= 3) c.numFmt = "#,##0"; });
-      wa.columns = [{ width: 24 }, { width: 13 }, { width: 16 }, { width: 18 }, { width: 15 }];
-    }
-    const ws = wb.addWorksheet("Детализация", { views: [{ state: "frozen", ySplit: 6, xSplit: 2 }] });
-    const per = `${d2(rows[0].pf)}.${String(rows[0].pf).slice(0, 4)} — ${d2(rows.at(-1).pt)}.${String(rows.at(-1).pt).slice(0, 4)}`;
-    ws.addRow([`Акт сверки по отчётам Wildberries — ${cab.name || ""}${cab.brand ? ", бренд " + cab.brand : ""}`]).font = { bold: true, size: 14 };
-    ws.addRow([`Период: ${per}. Валюта: сом. Сформирован ${new Date().toLocaleDateString("ru-RU")} в TOPSELL по еженедельным отчётам о реализации WB.`]);
-    ws.addRow(["Итого к оплате = К перечислению за товар − Логистика − Хранение − Штрафы − Платная приёмка − Прочие удержания. Впишите фактические выплаты в колонку «Выплачено» — разница посчитается сама."]).font = { italic: true, color: { argb: "FF666666" } };
-    ws.addRow([]); ws.addRow([]);
-    const head = ["№ отчёта WB", "Дата отчёта", "Период с", "Период по", ...RC_COLS.map(([, t]) => t), "Выплачено", "Разница (к оплате − выплачено)"];
-    const hr = ws.getRow(6); hr.values = head; hr.font = { bold: true }; hr.alignment = { wrapText: true, vertical: "middle" }; hr.height = 48;
-    hr.eachCell(c => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8EEF0" } }; c.border = { bottom: { style: "thin" } }; });
-    const d8 = s => s ? new Date(String(s).slice(0, 10) + "T00:00:00Z") : null;   // ExcelJS пишет даты в UTC
-    rows.forEach((r, i) => {
-      const n = 7 + i, row = ws.getRow(n);
-      row.values = [String(r.report_id), d8(r.cd), d8(r.pf), d8(r.pt), ...RC_COLS.map(([k]) => Math.round(r[k] * 100) / 100), null, { formula: `M${n}-N${n}` }];
-    });
-    const last = 6 + rows.length, tr = ws.getRow(last + 1);
-    tr.values = ["Итого", null, null, null, ...RC_COLS.map((_, j) => { const col = String.fromCharCode(69 + j); return { formula: `SUM(${col}7:${col}${last})` }; }), { formula: `SUM(N7:N${last})` }, { formula: `SUM(O7:O${last})` }];
-    tr.font = { bold: true }; tr.eachCell(c => { c.border = { top: { style: "medium" } }; });
-    ws.columns.forEach((c, i) => { c.width = i === 0 ? 14 : i < 4 ? 12 : 17; });
-    for (let r = 7; r <= last + 1; r++) { for (let c = 2; c <= 4; c++) ws.getRow(r).getCell(c).numFmt = "dd.mm.yyyy"; for (let c = 5; c <= 15; c++) ws.getRow(r).getCell(c).numFmt = "#,##0.00"; }
-    for (let r = 7; r <= last; r++) ws.getRow(r).getCell(14).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFF7D6" } };
-    const buf = await wb.xlsx.writeBuffer();
-    await dlApi.save({ filename: `Акт сверки WB ${cab.name || ""} ${String(rows[0].pf).slice(0, 10)} - ${String(rows.at(-1).pt).slice(0, 10)}.xlsx`.replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/\s+/g, " "), data: new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }) });
-    b.textContent = "Скачано ✓";
-  } catch (e) { b.textContent = "Не получилось: " + (e.message || e); console.error(e); }
-  setTimeout(() => { b.textContent = t0; b.disabled = false; }, 3000);
-});
+// акт сверки для PDF: только отчёты по дату отчёта включительно, без будущих выплат
+function actPdfHtml(upto) {
+  const { rows } = actRows(upto); if (!rows.length) return "";
+  const t = { total: 0, wbt: 0, pay: 0 }; for (const r of rows) { t.total += r.total; t.wbt += r.wbt ?? 0; t.pay += r.pay ?? 0; }
+  const bad = r => r.wbt != null && Math.abs(r.wbt - r.total) > 1;
+  return `<div class="acts"><h2 class="h2s">Акт сверки выплат</h2><p class="sub2">Еженедельные отчёты WB по ${acDm(upto)}.${upto.slice(0, 4)} включительно</p>
+    <table class="rcp"><thead><tr><th class="h1">Период</th><th class="h1">Дата отчёта</th><th class="h2">Итого к оплате</th><th class="h2">Итого к оплате по данным WB</th><th class="h3">Выплаты</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td><b>${acIsoWeek(r.pf)}</b> (${acDm(r.pf)}–${acDm(r.pt)})</td><td>${r.cd ? d2(r.cd) + "." + String(r.cd).slice(0, 4) : "—"}</td><td>${fmt(r.total)}</td><td class="${bad(r) ? "neg" : ""}">${r.wbt == null ? "—" : fmt(r.wbt)}</td><td class="pay">${r.pay == null ? "" : fmt(r.pay)}</td></tr>`).join("") +
+    `<tr class="tot"><td><b>Итого</b></td><td>${rows.length} отч.</td><td>${fmt(t.total)}</td><td>${fmt(t.wbt)}</td><td>${fmt(t.pay)}</td></tr></tbody></table></div>`;
+}
+// если акт не помещается на последней странице — переносим его на отдельную страницу
+function placeAct(host) {
+  const a = host.querySelector(".acts"); if (!a) return;
+  const pg = a.parentElement, bottom = a.getBoundingClientRect().bottom - pg.getBoundingClientRect().top;
+  if (bottom <= 1040) return;
+  const np = document.createElement("div"); const ph = pg.querySelector(".ph"), pf = pg.querySelector(".pf");
+  if (ph) np.appendChild(ph.cloneNode(true)); np.appendChild(a); if (pf) np.appendChild(pf.cloneNode(true));
+  pg.after(np);
+}
 
 
 /* тема: авто / день / ночь */
