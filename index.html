@@ -1775,7 +1775,7 @@ function renderPlanPulse() {
     `<div class="kpi"><div class="l">Неделя с ${d2(wk)}</div><div class="v">${fmt(wFact)}<small> сом</small></div>${T.started ? tag(wFact, wPlan) : `<span class="addl n">план недели ${fmt(P[0])}</span>`}</div>` +
     `<div class="kpi"><div class="l">С начала сезона</div><div class="v">${T.started ? fmt(T.fact) : "—"}<small>${T.started ? " сом" : ""}</small></div>${T.started ? tag(T.fact, T.planTo) : `<span class="addl n">план сезона ${fmt(T.total)}</span>`}</div>` +
     `<div class="kpi"><div class="l">Прогноз по темпу</div><div class="v ${T.forecast >= T.total ? "pos" : "neg"}">${fmt(T.forecast)}<small> сом</small></div><span class="addl ${T.forecast >= T.total ? "up" : "down"}">${T.total ? Math.round(T.forecast / T.total * 100) : 0} % плана · нужно ${fmt(T.need)} в день, сейчас ${fmt(T.pace)}</span></div></div>` +
-    `<div class="adtwo" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);margin-top:12px"><div><h3 class="snh3">Отстают ${T.started ? "за 7 дней" : "от плана первой недели"}</h3>${lag.length ? lag.map(li).join("") : `<p class="note">Отстающих больше чем на 15 % нет.</p>`}</div>` +
+    `<div class="adtwo sntwo" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);margin-top:12px"><div><h3 class="snh3">Отстают ${T.started ? "за 7 дней" : "от плана первой недели"}</h3>${lag.length ? lag.map(li).join("") : `<p class="note">Отстающих больше чем на 15 % нет.</p>`}</div>` +
     `<div><h3 class="snh3">Опережают</h3>${lead.length ? lead.map(li).join("") : `<p class="note">Пока никто не опережает план на 10 % и больше.</p>`}</div></div>`;
   SN = keep;
 }
@@ -4942,6 +4942,32 @@ a.hd-card:hover .hd-go{border-color:var(--acc2);color:var(--acc2)}
 .kzopts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end;margin:12px 0 8px}.kzopts label{display:flex;flex-direction:column;font-size:13px;color:var(--mut);gap:4px}
 #kz-gt select{max-width:100%}.bckind{display:flex;gap:8px;flex-wrap:wrap;align-self:end}.bckind label{display:flex;align-items:center;gap:7px;height:40px;box-sizing:border-box;padding:0 12px!important;margin:0!important;border:1px solid var(--rule);border-radius:10px;cursor:pointer;font-size:13px!important;font-weight:500;line-height:1;color:var(--ink)!important;background:var(--panel);white-space:nowrap}.bckind label:has(input:checked){border-color:var(--acc2);box-shadow:0 0 0 1px var(--acc2)}.bckind input{accent-color:var(--acc2);margin:0;width:14px!important;height:14px!important;min-width:0;padding:0;flex:none;box-shadow:none}.bckind label{flex-direction:row!important;width:auto!important}.kizmode .nokz:not(.kztools>label),.kizmode .bcleft>.scroll{display:none!important}.kizmode .kztools>label.nokz{visibility:hidden}.kizmode .nokzo{display:none}.bcleft{min-width:0}.bcleft>.kzbox{margin-top:0}
 @media(max-width:700px){.kzhead{flex-direction:column}}
+</style>
+<style id="mobfix">
+/* мобильная версия (22.12): подписи карточек без переносов по слогам, таблицы прокручиваются внутри, вкладки поставок в одну строку */
+:where(.xlsbtn){border:0;background:var(--teal);color:light-dark(#fff,#061214);border-radius:999px;padding:8px 16px;font:inherit;font-weight:600;font-size:13px;cursor:pointer}
+@media(max-width:760px){
+  .kpi:not(.main) .l:has(.ki){flex-direction:column;align-items:flex-start;gap:8px;padding-right:0}
+  .kpi .l{hyphens:manual!important;-webkit-hyphens:manual!important;overflow-wrap:break-word;word-break:normal}
+  .kpi:not(.main) .l .ki{flex:none}
+  .tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .sntwo{grid-template-columns:minmax(0,1fr)!important;gap:6px}
+  #v-supply > .adhead{margin-bottom:14px}
+  #dp-mode{display:flex;width:100%;box-sizing:border-box;overflow-x:auto;scrollbar-width:none}
+  #dp-mode::-webkit-scrollbar{display:none}
+  #dp-mode button{flex:1 0 auto;white-space:nowrap;padding:8px 12px;font-size:13px}
+  /* «Поставки WB» и «Обращения» на телефоне — карточками, чтобы колонка «Внимание» и кнопка «Претензия» были видны без прокрутки вбок */
+  #sp-table,#ap-table{min-width:0!important;width:100%;display:block}
+  #sp-table thead,#ap-table thead{display:none}
+  #sp-table tbody,#ap-table tbody{display:block}
+  #sp-table tr.sprow,#ap-table tbody tr:has(> td:nth-child(6)){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:4px;align-items:center;padding:12px 6px;border-bottom:1px solid var(--rule)}
+  #sp-table tr.sprow > td,#ap-table tbody tr:has(> td:nth-child(6)) > td{border:0!important;padding:0!important;text-align:left;min-width:0}
+  #sp-table tr.sprow > td:nth-child(3){grid-column:2;grid-row:1;text-align:right}
+  #sp-table tr.sprow > td:nth-child(6),#sp-table tr.sprow > td:nth-child(10){grid-column:1/-1}
+  #ap-table tbody tr > td:nth-child(1),#ap-table tbody tr > td:nth-child(3){grid-column:1/-1}
+  #sp-table tr.sprow > td:nth-child(10):not(:has(span)){display:none}
+  #ap-table tbody tr > td:nth-child(5){grid-column:1}#ap-table tbody tr > td:nth-child(6){grid-column:2;text-align:right}
+}
 </style>
 </body>
 </html>
