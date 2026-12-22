@@ -4091,7 +4091,7 @@ function markGroups(v) {
   for (const a of document.querySelectorAll("nav.gnav a")) { if (a.dataset.g === g) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
   for (const a of sn.querySelectorAll("a")) { a.hidden = a.dataset.g !== g; if (!a.hidden) any = true;
     const on = a.dataset.v === v && (!a.dataset.sub || a.dataset.sub === goodsSub()) && (!a.dataset.dp || a.dataset.dp === DP.mode); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
-  sn.hidden = !any; document.body.classList.toggle("hassub", any); if (sn.parentElement !== document.body) document.body.appendChild(sn); if (typeof setHH === "function") setHH();
+  sn.hidden = !any; document.body.classList.toggle("hassub", any); if (sn.parentElement !== document.body) document.body.insertBefore(sn, document.querySelector("main.wrap")); if (typeof setHH === "function") setHH();
 }
 document.addEventListener("click", e => { const a = e.target.closest(".tabbar a[data-sub], .drawer a[data-sub]"); if (!a) return; sel.sub.goods = a.dataset.sub; save(); if (location.hash === "#goods") { e.preventDefault(); showTab("goods", a.dataset.sub); markGroups("goods"); markMobileNav("goods"); } });
 document.querySelector("nav.gnav").addEventListener("click", e => { const a = e.target.closest('a[data-g="goods"]'); if (!a || goodsSub() !== "comp") return; sel.sub.goods = "stock"; save(); if (location.hash === "#goods") { e.preventDefault(); showTab("goods", "stock"); markGroups("goods"); } });
@@ -4968,6 +4968,15 @@ a.hd-card:hover .hd-go{border-color:var(--acc2);color:var(--acc2)}
   #sp-table tr.sprow > td:nth-child(10):not(:has(span)){display:none}
   #ap-table tbody tr > td:nth-child(5){grid-column:1}#ap-table tbody tr > td:nth-child(6){grid-column:2;text-align:right}
 }
+/* подразделы (22.12): на узком экране и в панели Claude — строкой вкладок под шапкой, на широком — меню слева */
+@media(max-width:1000px){
+  body > nav.subnav:not([hidden]){display:flex!important;flex-direction:row;position:static;width:auto;max-width:1240px;left:auto;top:auto;margin:14px auto 0;padding:2px 20px;box-sizing:border-box;border:0;border-radius:0;background:transparent;box-shadow:none;overflow-x:auto;scrollbar-width:none;gap:6px}
+  body > nav.subnav::-webkit-scrollbar{display:none}
+  body > nav.subnav a{min-height:34px;background:var(--panel,var(--bg))}
+  #v-supply > .adhead #dp-mode{display:none!important}
+}
+@media(min-width:761px) and (max-width:1000px){body.hassub main.wrap{padding-left:20px}}
+@media(min-width:1001px){body.hassub main.wrap{padding-left:max(20px,min(236px,calc(236px - (100vw - 1240px) / 2)))}}
 </style>
 </body>
 </html>
