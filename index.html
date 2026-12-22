@@ -89,6 +89,8 @@ nav a[aria-current=page]{color:var(--ink);border-color:var(--teal)}
     <nav class="navx" aria-label="Доступы"><span class="online" id="online" aria-label="Сейчас на сайте"></span><button type="button" id="team-btn" hidden>Доступы</button></nav>
     </div>
     <nav class="subnav" id="subnav" aria-label="Подразделы" hidden>
+      <a href="#finance" data-g="fin" data-v="finance">Отчёт</a>
+      <a href="#unit" id="nav-unit" data-g="fin" data-v="unit">Юнит-экономика</a>
       <a href="#season" id="nav-season" data-g="sales" data-v="season">План продаж</a>
       <a href="#pulse" id="nav-pulse" data-g="sales" data-v="pulse">РНП</a>
       <a href="#goods" data-g="sales" data-v="goods" data-sub="comp">Анализ конкурентов</a>
@@ -97,7 +99,6 @@ nav a[aria-current=page]{color:var(--ink);border-color:var(--teal)}
       <a href="#goods" data-g="goods" data-v="goods" data-sub="reviews">Отзывы</a>
       <a href="#goods" data-g="goods" data-v="goods" data-sub="control">Ошибки упаковки</a>
       <a href="#appeal" id="nav-appeal" data-g="appeal" data-v="appeal">Обращения</a>
-      <a href="#links" id="nav-links" data-g="appeal" data-v="links">Ссылки</a>
       <a href="#supply" id="nav-supply" data-g="sup" data-v="supply" data-dp="auto">Автоподсорт</a>
       <a href="#supply" data-g="sup" data-v="supply" data-dp="move">Движение товара</a>
       <a href="#supply" data-g="sup" data-v="supply" data-dp="kiz">КИЗ</a>
@@ -235,7 +236,10 @@ tr.res td{font-weight:700;border-top:2px solid var(--ink)}
 <div class="ss" data-ss="recon" data-t="Акт сверки">
   <div class="rch"><h2 style="margin:0 0 4px">Акт сверки по кабинету</h2><button type="button" class="pdfbtn" id="rc-xls">Скачать акт сверки (Excel)</button></div>
   <p class="sub" id="rc-sub" style="font-size:14px">Все еженедельные отчёты WB по кабинету: сколько начислено за товар, сколько удержано и сколько к оплате. Сверьте «Итого к оплате» с выплатами на счёт — в Excel есть колонка «Выплачено» и автоматическая разница.</p>
-  <div class="tblwrap utwrap"><table class="num rc" id="rc-table"></table></div>
+  <div class="tblwrap"><table class="num rcact" id="rc-act"></table></div>
+  <p class="note" id="rc-note"></p>
+  <details class="rcdet"><summary>Подробно по статьям каждого отчёта</summary>
+  <div class="tblwrap utwrap"><table class="num rc" id="rc-table"></table></div></details>
 </div>
 </section>
 
@@ -3919,11 +3923,40 @@ function reconRows() {
   }).sort((a, b) => String(a.pf).localeCompare(String(b.pf)));
 }
 const RC_COLS = [["sales", "Продажи (розн. цена, за вычетом возвратов)"], ["reward", "Вознаграждение WB и эквайринг"], ["for_pay", "К перечислению за товар"], ["logistics", "Логистика"], ["storage", "Хранение"], ["penalty", "Штрафы"], ["acceptance", "Платная приёмка"], ["deduction", "Прочие удержания (вкл. рекламу)"], ["total", "Итого к оплате"]];
+// акт сверки выплат (формат Эки): период с номером недели, итого к оплате (расчёт и данные WB) и выплаты.
+// Выплаты — по графику WB: отчёт за неделю N приходит на счёт на неделе N+2; строка недели показывает, что пришло в эту неделю.
+const acIsoD = iso => new Date(String(iso).slice(0, 10) + "T00:00:00Z");
+const acAddDays = (iso, n) => { const d = acIsoD(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const acMonOf = iso => acAddDays(iso, -((acIsoD(iso).getUTCDay() + 6) % 7));
+const acIsoWeek = iso => { const t = acIsoD(acAddDays(acMonOf(iso), 3)), y = t.getUTCFullYear(), j4 = acIsoD(y + "-01-04"); return 1 + Math.round((t - acIsoD(acMonOf(j4.toISOString()))) / 6048e5); };
+const acDm = iso => `${String(iso).slice(8, 10)}.${String(iso).slice(5, 7)}`;
+function actRows() {
+  const rows = reconRows().map(r => ({ ...r, wbt: r.wb_total == null ? null : N(r.wb_total), mon: acMonOf(r.pf) }));
+  const byMon = {}; for (const r of rows) byMon[r.mon] = (byMon[r.mon] || 0) + (r.wbt ?? r.total);
+  const seen = new Set();
+  for (const r of rows) { r.pay = null; if (seen.has(r.mon)) continue; seen.add(r.mon); const src = acAddDays(r.mon, -14); if (src in byMon) { r.pay = byMon[src]; r.paySrc = src; } }
+  const fut = []; if (rows.length) { const last = rows.at(-1).mon; for (let k = 1; k <= 2; k++) { const m = acAddDays(last, 7 * k), src = acAddDays(m, -14); if (src in byMon) fut.push({ mon: m, pay: byMon[src], paySrc: src }); } }
+  return { rows, fut };
+}
+function renderAct() {
+  const { rows, fut } = actRows(), el = $("rc-act"); if (!el) return;
+  if (!rows.length) { el.innerHTML = ""; $("rc-note").textContent = ""; return; }
+  const bad = r => r.wbt != null && Math.abs(r.wbt - r.total) > 1;
+  const t = { total: 0, wbt: 0, pay: 0 }; for (const r of rows) { t.total += r.total; t.wbt += r.wbt ?? 0; t.pay += r.pay ?? 0; }
+  const per = r => `<b>${acIsoWeek(r.pf)}</b> (${acDm(r.pf)}–${acDm(r.pt)})`;
+  el.innerHTML = `<thead><tr><th class="h1">Период</th><th class="h1">Дата отчёта</th><th class="h2">Итого к оплате</th><th class="h2">Итого к оплате по данным WB</th><th class="h3">Выплаты</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td>${per(r)}</td><td>${r.cd ? d2(r.cd) + "." + String(r.cd).slice(0, 4) : "—"}</td><td>${fmt(r.total)}</td><td class="${bad(r) ? "neg" : ""}"${bad(r) ? ` title="Расчёт по строкам отчёта и итог WB расходятся на ${fmt(r.wbt - r.total)} сом"` : ""}>${r.wbt == null ? "—" : fmt(r.wbt)}</td><td class="pay"${r.paySrc ? ` title="За неделю ${acDm(r.paySrc)}–${acDm(acAddDays(r.paySrc, 6))}"` : ""}>${r.pay == null ? "" : fmt(r.pay)}</td></tr>`).join("") +
+    fut.map(f => `<tr class="fut"><td><b>${acIsoWeek(f.mon)}</b> (${acDm(f.mon)}–${acDm(acAddDays(f.mon, 6))})</td><td colspan="3">ожидается выплата за неделю ${acDm(f.paySrc)}–${acDm(acAddDays(f.paySrc, 6))}</td><td class="pay" title="Ожидается по графику WB">${fmt(f.pay)}</td></tr>`).join("") +
+    `<tr class="tot"><td><b>Итого</b></td><td>${rows.length} отч.</td><td><b>${fmt(t.total)}</b></td><td><b>${fmt(t.wbt)}</b></td><td><b>${fmt(t.pay)}</b></td></tr></tbody>`;
+  const nb = rows.filter(bad).length;
+  $("rc-note").textContent = `«Итого к оплате» — наш расчёт по строкам отчёта, «по данным WB» — итог отчёта из кабинета WB${nb ? `; расходятся в ${nb} отч. (выделено красным)` : ", всё совпадает"}. «Выплаты» — по графику WB: отчёт за неделю приходит на счёт через неделю после формирования, поэтому в строке недели стоит выплата за неделю двумя строками выше. Наведите на сумму — покажет, за какую неделю она.`;
+}
 function renderRecon() {
+  renderAct();
   const rows = reconRows();
   if (!rows.length) { $("rc-table").innerHTML = `<tbody><tr><td class="empty">${live ? "Отчётов WB по кабинету пока нет." : "Появится после нажатия «Обновить»."}</td></tr></tbody>`; return; }
   const tot = {}; for (const [k] of RC_COLS) tot[k] = rows.reduce((t, r) => t + r[k], 0);
-  $("rc-sub").textContent = `${rows.length} отчётов WB с ${d2(rows[0].pf)}.${String(rows[0].pf).slice(2, 4)} по ${d2(rows.at(-1).pt)}.${String(rows.at(-1).pt).slice(2, 4)}. Итого к оплате за весь период — ${fmt(tot.total)} сом. Сверьте с выплатами на счёт: в Excel есть колонка «Выплачено» и разница.`;
+  $("rc-sub").textContent = `${rows.length} отчётов WB с ${d2(rows[0].pf)}.${String(rows[0].pf).slice(2, 4)} по ${d2(rows.at(-1).pt)}.${String(rows.at(-1).pt).slice(2, 4)}. Итого к оплате за весь период — ${fmt(tot.total)} сом. Сверьте «Выплаты» с поступлениями на счёт.`;
   $("rc-table").innerHTML = `<thead><tr><th>Отчёт WB</th><th>Период</th>${RC_COLS.map(([, t]) => `<th>${t}</th>`).join("")}</tr></thead><tbody>` +
     rows.slice().reverse().map(r => `<tr><td><b>№ ${r.report_id}</b><small>от ${r.cd ? ddt(r.cd + "T00:00:00Z") : "—"}</small></td><td>${d2(r.pf)}–${d2(r.pt)}</td>${RC_COLS.map(([k]) => `<td class="${k === "total" ? "tt" : ""}">${fmt(r[k])}</td>`).join("")}</tr>`).join("") +
     `<tr class="tot"><td><b>Итого</b></td><td>${rows.length} отч.</td>${RC_COLS.map(([k]) => `<td><b>${fmt(tot[k])}</b></td>`).join("")}</tr></tbody>`;
@@ -3934,7 +3967,23 @@ $("rc-xls").addEventListener("click", async () => {
     if (!(await waitDl())) throw new Error("скачивание недоступно");
     await loadJs("https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js");
     const rows = reconRows(); if (!rows.length) throw new Error("нет данных");
-    const cab = (data.cabinets.find(c => c.id === sel.cab) || {}), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Акт сверки", { views: [{ state: "frozen", ySplit: 6, xSplit: 2 }] });
+    const cab = (data.cabinets.find(c => c.id === sel.cab) || {}), wb = new ExcelJS.Workbook();
+    { // лист 1 — акт сверки выплат в формате Эки, в цветах TOPSELL
+      const { rows: ar, fut } = actRows(), wa = wb.addWorksheet("Акт сверки", { views: [{ state: "frozen", ySplit: 3 }] });
+      wa.addRow([`Акт сверки выплат WB — ${cab.name || ""}`]).font = { bold: true, size: 14, color: { argb: "FF0A3D3F" } };
+      wa.addRow([`Сформирован ${new Date().toLocaleDateString("ru-RU")} в TOPSELL. Валюта: сом. Выплаты — по графику WB (отчёт за неделю приходит через неделю после формирования).`]).font = { italic: true, color: { argb: "FF66707C" } };
+      const hr = wa.getRow(3); hr.values = ["Период", "Дата отчёта", "Итого к оплате", "Итого к оплате по данным WB", "Выплаты"]; hr.height = 44;
+      const F = c => ({ type: "pattern", pattern: "solid", fgColor: { argb: c } }), thin = { style: "thin", color: { argb: "FFD9DEE2" } }, box = { top: thin, left: thin, bottom: thin, right: thin };
+      hr.eachCell((c, i) => { c.fill = F(i <= 2 ? "FF0A3D3F" : i <= 4 ? "FFF6E3A1" : "FFDCB046"); c.font = { bold: true, color: { argb: i <= 2 ? "FFFFFFFF" : "FF1A1405" } }; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; c.border = box; });
+      const all = [...ar.map(r => [`${acIsoWeek(r.pf)} (${acDm(r.pf)}-${acDm(r.pt)})`, r.cd ? acIsoD(r.cd) : null, Math.round(r.total), r.wbt == null ? null : Math.round(r.wbt), r.pay == null ? null : Math.round(r.pay)]),
+        ...fut.map(f => [`${acIsoWeek(f.mon)} (${acDm(f.mon)}-${acDm(acAddDays(f.mon, 6))}) — ожидается`, null, null, null, Math.round(f.pay)])];
+      all.forEach((v, i) => { const row = wa.getRow(4 + i); row.values = v; row.eachCell({ includeEmpty: true }, (c, j) => { c.border = box; if (j >= 3) c.numFmt = "#,##0"; if (j === 2) c.numFmt = "dd.mm.yyyy"; if (j === 5) c.fill = F("FFFDF6E0"); }); if (i >= ar.length) row.font = { italic: true, color: { argb: "FF66707C" } };
+        if (i < ar.length && ar[i].wbt != null && Math.abs(ar[i].wbt - ar[i].total) > 1) row.getCell(4).font = { color: { argb: "FFB3261E" }, bold: true }; });
+      const L = 3 + ar.length, tr = wa.getRow(4 + all.length); tr.values = ["Итого", null, { formula: `SUM(C4:C${L})` }, { formula: `SUM(D4:D${L})` }, { formula: `SUM(E4:E${L})` }];
+      tr.eachCell({ includeEmpty: true }, (c, j) => { c.font = { bold: true }; c.border = { top: { style: "medium", color: { argb: "FF0A3D3F" } } }; if (j >= 3) c.numFmt = "#,##0"; });
+      wa.columns = [{ width: 24 }, { width: 13 }, { width: 16 }, { width: 18 }, { width: 15 }];
+    }
+    const ws = wb.addWorksheet("Детализация", { views: [{ state: "frozen", ySplit: 6, xSplit: 2 }] });
     const per = `${d2(rows[0].pf)}.${String(rows[0].pf).slice(0, 4)} — ${d2(rows.at(-1).pt)}.${String(rows.at(-1).pt).slice(0, 4)}`;
     ws.addRow([`Акт сверки по отчётам Wildberries — ${cab.name || ""}${cab.brand ? ", бренд " + cab.brand : ""}`]).font = { bold: true, size: 14 };
     ws.addRow([`Период: ${per}. Валюта: сом. Сформирован ${new Date().toLocaleDateString("ru-RU")} в TOPSELL по еженедельным отчётам о реализации WB.`]);
@@ -3994,7 +4043,7 @@ const ICO = {
   arrow: '<path d="M7 17L17 7M9 7h8v8"/>',
 };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ICO.bars}</svg>`;
-const NAVS = [["obzor", "Главная", "home"], ["finance", "Финансы", "file"], "Продажи", ["season", "План продаж", "target"], ["pulse", "РНП", "pulse"], ["goods", "Анализ конкурентов", "eye", "comp"], ["ads", "Реклама", "mega"], "Товары", ["goods", "Остатки", "box", "stock"], ["goods", "Отзывы", "chat", "reviews"], ["goods", "Ошибки упаковки", "check", "control"], ["supply", "Поставки", "truck"], "Документы", ["appeal", "Обращения", "chat"], ["links", "Ссылки", "file"]];
+const NAVS = [["obzor", "Главная", "home"], "Финансы", ["finance", "Отчёт", "file"], ["unit", "Юнит-экономика", "target"], "Продажи", ["season", "План продаж", "target"], ["pulse", "РНП", "pulse"], ["goods", "Анализ конкурентов", "eye", "comp"], ["ads", "Реклама", "mega"], "Товары", ["goods", "Остатки", "box", "stock"], ["goods", "Отзывы", "chat", "reviews"], ["goods", "Ошибки упаковки", "check", "control"], ["supply", "Поставки", "truck"], "Документы", ["appeal", "Обращения", "chat"]];
 function buildMobileNav() {
   const tb = document.createElement("div"); tb.className = "tabbar"; tb.setAttribute("role", "navigation"); tb.setAttribute("aria-label", "Разделы");
   tb.innerHTML = `<a href="#finance" data-v="finance">${ico("file")}Финансы</a><a href="#goods" data-v="goods" data-sub="stock">${ico("box")}Товары</a><a href="#obzor" data-v="obzor" class="tbc"><span class="o">${ico("home")}</span>Главная</a><a href="#pulse" data-v="pulse">${ico("pulse")}РНП</a><button type="button" id="tb-more" aria-expanded="false" aria-controls="drawer">${ico("menu")}Ещё</button>`;
@@ -4010,6 +4059,7 @@ function buildMobileNav() {
   $("dr-team").hidden = $("team-btn").hidden;
 }
 function markMobileNav(v) {
+  if (v === "finance" && location.hash === "#unit") v = "unit";
   for (const a of document.querySelectorAll(".tabbar a, .drawer a")) { if (a.dataset.v === v && (!a.dataset.sub || v !== "goods" || a.dataset.sub === goodsSub())) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
   const t = $("dr-team"); if (t) t.hidden = $("team-btn").hidden;
   document.documentElement.style.setProperty("--hh", (document.querySelector("header")?.offsetHeight || 120) + "px");
@@ -4090,7 +4140,7 @@ function markGroups(v) {
   const g = v === "goods" && goodsSub() === "comp" ? "sales" : VG[v] || "obzor", sn = $("subnav"); let any = false;
   for (const a of document.querySelectorAll("nav.gnav a")) { if (a.dataset.g === g) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
   for (const a of sn.querySelectorAll("a")) { a.hidden = a.dataset.g !== g; if (!a.hidden) any = true;
-    const on = a.dataset.v === v && (!a.dataset.sub || a.dataset.sub === goodsSub()) && (!a.dataset.dp || a.dataset.dp === DP.mode); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
+    const on = (a.dataset.v === v || (a.dataset.v === "unit" && v === "finance")) && (a.dataset.v !== "finance" || location.hash !== "#unit") && (a.dataset.v !== "unit" || location.hash === "#unit") && (!a.dataset.sub || a.dataset.sub === goodsSub()) && (!a.dataset.dp || a.dataset.dp === DP.mode); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
   sn.hidden = !any; document.body.classList.toggle("hassub", any); if (sn.parentElement !== document.body) document.body.insertBefore(sn, document.querySelector("main.wrap")); if (typeof setHH === "function") setHH();
 }
 document.addEventListener("click", e => { const a = e.target.closest(".tabbar a[data-sub], .drawer a[data-sub]"); if (!a) return; sel.sub.goods = a.dataset.sub; save(); if (location.hash === "#goods") { e.preventDefault(); showTab("goods", a.dataset.sub); markGroups("goods"); markMobileNav("goods"); } });
@@ -4122,7 +4172,8 @@ setInterval(presence, 60e3);
 window.addEventListener("hashchange", () => setTimeout(presence, 300));
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") presence(); });
 function route() {
-  const h0 = location.hash.slice(1), jump = h0 === "unit" ? "f-unit" : null;
+  const h0 = location.hash.slice(1) === "links" ? "appeal" : location.hash.slice(1), jump = null;
+  { const fu = $("v-finance"), was = fu.classList.contains("fin-unit"); fu.classList.toggle("fin-unit", h0 === "unit"); if (was !== (h0 === "unit") && (h0 === "unit" || h0 === "finance")) scrollTo(0, 0); }
   if (h0 === "control" && sel.sub) sel.sub.goods = "control";
   const h = h0 === "control" ? "goods" : h0 === "unit" ? "finance" : h0, v = VIEWS.includes(h) ? h : h === "plan" ? "supply" : "obzor";
   if (MODE === "remote" && !canSee(v, v === "goods" ? goodsSub() : null) && firstView() !== v) { location.replace("#" + firstView()); return; }
@@ -4977,6 +5028,25 @@ a.hd-card:hover .hd-go{border-color:var(--acc2);color:var(--acc2)}
 }
 @media(min-width:761px) and (max-width:1000px){body.hassub main.wrap{padding-left:20px}}
 @media(min-width:1001px){body.hassub main.wrap{padding-left:max(20px,min(236px,calc(236px - (100vw - 1240px) / 2)))}}
+/* Финансы: «Юнит-экономика» — отдельный подраздел (22.12) */
+#v-finance.fin-unit > :not(#f-unit){display:none!important}
+#v-finance:not(.fin-unit) > #f-unit{display:none!important}
+#v-finance.fin-unit > #f-unit{margin-top:0!important;padding-top:0!important;border-top:0!important}
+/* акт сверки выплат (22.12): цвета TOPSELL */
+table.rcact{width:auto;min-width:560px;border-collapse:separate;border-spacing:0}
+table.rcact th{font-size:12.5px;line-height:1.25;padding:10px 12px;text-align:center;white-space:normal;vertical-align:middle;text-transform:none;letter-spacing:0}
+table.rcact th.h1{background:#0a3d3f!important;color:#fff!important}
+table.rcact th.h2{background:#f6e3a1!important;color:#1a1405!important}
+table.rcact th.h3{background:#dcb046!important;color:#1a1405!important}
+table.rcact th:first-child{border-top-left-radius:12px}table.rcact th:last-child{border-top-right-radius:12px}
+table.rcact td{padding:8px 12px;font-size:14px;white-space:nowrap}
+table.rcact td:first-child{text-align:left}table.rcact td:nth-child(2){color:var(--mut);text-align:center}
+table.rcact td.pay{background:light-dark(#fdf6e0,#2a2410);font-weight:600}
+table.rcact td.neg{color:var(--red);font-weight:700}
+table.rcact tr.fut td{color:var(--mut);font-style:italic}table.rcact tr.fut td[colspan]{text-align:left}
+table.rcact tr.tot td{border-top:2px solid #0a3d3f;font-weight:700}
+details.rcdet{margin-top:18px}
+@media(max-width:760px){table.rcact{min-width:0;width:100%}table.rcact th:nth-child(2),table.rcact td:nth-child(2):not([colspan]){display:none}table.rcact th{padding:8px 6px;font-size:11.5px}table.rcact td{padding:8px 6px;font-size:12.5px}table.rcact th:first-child{border-top-left-radius:10px}table.rcact tr.fut td[colspan]{white-space:normal;font-size:11.5px}}
 </style>
 </body>
 </html>
