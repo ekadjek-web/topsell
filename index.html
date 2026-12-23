@@ -193,7 +193,7 @@ tr.res td{font-weight:700;border-top:2px solid var(--ink)}
   <p class="sub">Сколько остаётся с одной продажи по текущей цене. <span class="lg2 c1"></span> расходы на штуку · <span class="lg2 c2"></span> прибыль · <span class="lg2 c3"></span> 30% ⚠ — доставок за 4 недели не было, выкуп взят по умолчанию. Ставки и тарифы — в калькуляторе ниже, они общие для таблицы.</p>
   <div class="tools"><label>Поиск<input type="search" id="ut-q" placeholder="Поиск по артикулу продавца"></label><label>Категория<select id="ut-cat"><option value="">Все категории</option></select></label><button type="button" class="btn2" id="ut-reset">Сбросить</button></div>
   <div class="tblwrap utwrap"><table class="num ut" id="ut-table"></table></div>
-  <p class="note">Цена — текущая цена WB после скидки продавца, переведённая из рублей в сомы по курсу WB из последнего отчёта (мелко — в рублях). Все суммы в таблице — в сомах. Литры — замер склада WB, если он был, иначе из карточки; красным — замер больше карточки. Выкуп — продажи ÷ доставки за 4 недели. Логистика — доставка ÷ выкуп + возврат невыкупа × (1 − выкуп) ÷ выкуп. Нажмите на строку — артикул откроется в калькуляторе.<br>Мелкая строка «факт» — фактическое значение на одну продажу за последние 4 недели по отчётам WB. Подсветка расходов: выше плана — красным, ниже — зелёным (сравнение в сомах). Цена, прибыль и маржа: ниже плана — красным, выше — зелёным. «факт*» в комиссии — вместе с эквайрингом, так WB отдаёт в отчёте. Если WB списал хранение одной суммой на кабинет, факта по хранению нет.</p>
+  <p class="note">Цена — текущая цена WB после скидки продавца в рублях, как в кабинете; «факт» — средняя цена продаж за 4 недели, переведённая в рубли по курсу WB тех же недель. Расходы и прибыль — в сомах, как в отчётах WB: цена для расчёта переводится в сомы по курсу из последнего отчёта. Литры — замер склада WB, если он был, иначе из карточки; красным — замер больше карточки. Выкуп — продажи ÷ доставки за 4 недели. Логистика — доставка ÷ выкуп + возврат невыкупа × (1 − выкуп) ÷ выкуп. Нажмите на строку — артикул откроется в калькуляторе.<br>Мелкая строка «факт» — фактическое значение на одну продажу за последние 4 недели по отчётам WB. Подсветка расходов: выше плана — красным, ниже — зелёным (сравнение в сомах). Цена, прибыль и маржа: ниже плана — красным, выше — зелёным. «факт*» в комиссии — вместе с эквайрингом, так WB отдаёт в отчёте. Если WB списал хранение одной суммой на кабинет, факта по хранению нет.</p>
 
   <div class="card ucalc" id="ucalc">
     <div class="uch"><h2><button type="button" class="fold" id="u-fold" aria-expanded="false"><span class="fch">▸</span> Калькулятор</button></h2><select id="u-art"><option value="">— новый товар —</option></select></div>
@@ -3535,6 +3535,7 @@ const R = () => sel.urate;
 // цены WB — в рублях, отчёты WB, себестоимость и расходы — в сомах: цену переводим в сомы по курсу WB из последнего отчёта
 const fxOf = () => { const f = (data.fx || []).find(x => x && x.cabinet_id === sel.cab); return f && N(f.rate) > 0 ? f : null; };
 const fxRate = () => N(fxOf()?.rate) || 1;
+const fxWk = wk => N(fxOf()?.wks?.[wk]) || fxRate();   // курс той недели отчёта, по которой были продажи
 function unitCalc(o) {
   const r = Object.assign({}, R(), o.rate || {});
   const fx = o.fx || 1, P = o.price * (1 - (o.disc || 0) / 100) * fx, V = Math.max(0, o.vol || 0), b = Math.min(1, Math.max(0.01, (o.buy || 30) / 100));
@@ -3551,7 +3552,7 @@ function unitCalc(o) {
 const sppOf = nm => (data.sppnm || []).find(x => x.cabinet_id === sel.cab && String(x.nm) === String(nm));
 function unitRows() {
   const cab = sel.cab, wkAll = weeksOf(cab).slice(-4).map(w => String(w.period_from).slice(0, 10)), wk = new Set(wkAll);
-  const fact = {}; for (const p of data.products) if (p.cabinet_id === cab && wk.has(String(p.period_from).slice(0, 10))) { const f = fact[p.nm_id] || (fact[p.nm_id] = { sq: 0, dq: 0, rev: 0, com: 0, lg: 0, ow: 0, ads: 0, cogs: 0, tax: 0, np: 0 }); for (const k of ["sq", "dq", "rev", "com", "lg", "ow", "ads", "cogs", "tax", "np"]) f[k] += N(p[k]); }
+  const fact = {}; for (const p of data.products) if (p.cabinet_id === cab && wk.has(String(p.period_from).slice(0, 10))) { const f = fact[p.nm_id] || (fact[p.nm_id] = { sq: 0, dq: 0, rev: 0, revR: 0, com: 0, lg: 0, ow: 0, ads: 0, cogs: 0, tax: 0, np: 0 }); for (const k of ["sq", "dq", "rev", "com", "lg", "ow", "ads", "cogs", "tax", "np"]) f[k] += N(p[k]); f.revR += N(p.rev) / fxWk(String(p.period_from).slice(0, 10)); }
   const dim = {}; for (const d of data.dims || []) if (d.cabinet_id === cab) dim[d.nm_id] = d;
   const cost = {}; for (const c of data.prices || []) if (c.cabinet_id === cab) cost[c.nm_id] = c;
   const out = [];
@@ -3563,7 +3564,7 @@ function unitRows() {
     const sp = sppOf(u.nm_id), x = unitCalc({ price: N(u.price), fx: fxRate(), vol, buy, cost: c.price != null ? N(c.price) : 0, rate: sp ? { spp: N(sp.spp) } : {} });
     out.push({ nm: u.nm_id, vc: u.vendor_code || c.vendor_code || d.vendor_code || u.nm_id, subj: c.subject || d.subject || "—", price: N(u.price), priceK: N(u.price) * fxRate(), base: u.base_price != null ? N(u.base_price) : null, disc: u.disc != null ? N(u.disc) : null, vol, vsrc, big: mv > 0 && cv > 0 && mv > cv * 1.05,
       buy, bdef: !(f.dq > 0), spp: sp ? N(sp.spp) : null, sq: f.sq, dq: f.dq, noCost: c.price == null, ...x,
-      fact: f.sq > 0 ? { price: f.rev / f.sq, comacq: f.com / f.sq, logist: f.lg / f.sq, stor: f.ow / f.sq, cost: f.cogs / f.sq, ads: f.ads / f.sq, tax: f.tax / f.sq, profit: f.np / f.sq, margin: f.rev ? f.np / f.rev : 0 } : null });
+      fact: f.sq > 0 ? { price: f.rev / f.sq, priceR: f.revR / f.sq, comacq: f.com / f.sq, logist: f.lg / f.sq, stor: f.ow / f.sq, cost: f.cogs / f.sq, ads: f.ads / f.sq, tax: f.tax / f.sq, profit: f.np / f.sq, margin: f.rev ? f.np / f.rev : 0 } : null });
   }
   return out.sort((a, b) => b.profit - a.profit);
 }
@@ -3580,9 +3581,9 @@ function renderUnitTable() {
     return `<small class="fct ${bad ? "bad" : good ? "good" : ""}">${txt || "факт " + fmt(fv)}</small>`; };
   const dp = (fv, fP, pv, P, label) => fv == null ? "" : dv(fv, pv, true, `${label || "факт"} ${fmt(fv)}`);
   const ex = (v, P, fv) => `<td class="ex">${fmt(v)}${pc(v, P)}${fv === undefined ? "" : fv === null ? "" : dv(fv, v, true)}</td>`;
-  $("ut-table").innerHTML = `<thead><tr><th>Артикул</th><th>Предмет</th><th>Цена, сом</th><th>Литры</th><th>Выкуп</th>` +
+  $("ut-table").innerHTML = `<thead><tr><th>Артикул</th><th>Предмет</th><th>Цена, ₽</th><th>Литры</th><th>Выкуп</th>` +
     ["Комиссия", "Эквайринг", "Логистика", "Хранение", "Себестоимость", "Реклама", "Налог"].map(h => `<th class="ex">${h}<small>% от цены</small></th>`).join("") + `<th class="pr">Прибыль/шт</th><th class="pr">Маржа</th></tr></thead><tbody>` +
-    (list.length ? list.map(r => `<tr class="clk" data-nm="${r.nm}" tabindex="0" title="Открыть в калькуляторе"><td><b>${esc(r.vc)}</b>${r.noCost ? `<span class="m warn">нет себестоимости</span>` : ""}</td><td>${esc(r.subj)}</td><td>${fmt(r.priceK)}<small>${fmt(r.price)} ₽</small>${r.fact ? dv(r.fact.price, r.priceK, false) : ""}</td>
+    (list.length ? list.map(r => `<tr class="clk" data-nm="${r.nm}" tabindex="0" title="Открыть в калькуляторе"><td><b>${esc(r.vc)}</b>${r.noCost ? `<span class="m warn">нет себестоимости</span>` : ""}</td><td>${esc(r.subj)}</td><td>${fmt(r.price)}${r.fact ? dv(r.fact.priceR, r.price, false) : ""}</td>
       <td${r.big ? ' class="neg"' : ""}>${r.vol ? String(Math.round(r.vol * 100) / 100).replace(".", ",") : "—"}<small>${r.vsrc}</small></td>
       <td class="${r.bdef ? "bdef" : ""}">${r.bdef ? "30% ⚠" : pf(r.buy)}<small>${r.bdef ? "нет доставок" : `${fmt(r.sq)} из ${fmt(r.dq)} дост.`}</small></td>
       <td class="ex">${fmt(r.com)}${pc(r.com, r.P)}${r.fact ? dp(r.fact.comacq, r.fact.price, r.com + r.acq, r.P, "факт*") : ""}</td>${ex(r.acq, r.P)}
@@ -3675,8 +3676,8 @@ function calcUnit() {
   const line = (lab, v, cls) => `<div class="ubr ${cls || ""}"><span>${lab}</span><i><b style="width:${Math.min(100, Math.abs(v) / mx * 100)}%"></b></i><span>${cls === "tot" ? "" : cls === "all" ? "" : "−"}${fmt(Math.abs(v))}</span><span>${cls === "all" ? "" : pf(Math.abs(v) / P * 100)}</span></div>`;
   box.innerHTML = `<div class="uk">Прибыль с продажи, сом</div><div class="ubig ${x.profit < 0 ? "neg" : ""}">${fmt(x.profit)}</div>
     <div class="usub">Маржа ${pf(x.margin * 100)}${isNaN(x.roi) ? "" : `, рентабельность ${pf(x.roi * 100)}`}</div>
-    <div class="u3"><div><span>Цена продажи, сом</span><b>${fmt(P)}</b><span class="m">${fmt(Math.round(pR))} ₽ × ${String(fx).replace(".", ",")}</span></div><div><span>Цена после СПП · покупатель платит, сом</span><b>${fmt(Math.round(pS))}</b><span class="m">СПП ${pf(spp)}${sp && !isNaN(aspp) && Math.abs(N(sp.spp) - aspp) < 0.01 ? (sp.spp_now != null ? ` · сейчас, по ${sp.no} заказам за 3 дня${sp.spp21 != null ? ` (за 21 день было ${pf(N(sp.spp21))})` : ""}` : ` · факт за 21 день, ${sp.n} продаж`) : isNaN(aspp) ? " · из ставок" : ""}</span></div><div><span>Безубыточная цена до скидки, ₽</span><b>${isNaN(x.be) ? "—" : fmt(Math.ceil(x.be))}</b></div><div><span>Цена до скидки для целевой маржи, ₽</span><b>${isNaN(x.tgt) ? "—" : fmt(Math.ceil(x.tgt))}</b></div></div>
-    <div class="ubars">${line("Цена продажи", P, "all")}${line("Комиссия WB", x.com)}${line("Эквайринг", x.acq)}${line("Логистика с учётом невыкупа", x.logist)}${line("Хранение", x.stor)}${line("Себестоимость", x.cost)}${line("Реклама", x.ads)}${line("Налог", x.tax)}
+    <div class="u3"><div><span>Цена продажи, ₽</span><b>${fmt(Math.round(pR))}</b><span class="m">в расчёте ${fmt(P)} сом по курсу ${String(fx).replace(".", ",")}</span></div><div><span>Цена после СПП · покупатель платит, ₽</span><b>${fmt(Math.round(pR * (1 - spp / 100)))}</b><span class="m">СПП ${pf(spp)}${sp && !isNaN(aspp) && Math.abs(N(sp.spp) - aspp) < 0.01 ? (sp.spp_now != null ? ` · сейчас, по ${sp.no} заказам за 3 дня${sp.spp21 != null ? ` (за 21 день было ${pf(N(sp.spp21))})` : ""}` : ` · факт за 21 день, ${sp.n} продаж`) : isNaN(aspp) ? " · из ставок" : ""}</span></div><div><span>Безубыточная цена до скидки, ₽</span><b>${isNaN(x.be) ? "—" : fmt(Math.ceil(x.be))}</b></div><div><span>Цена до скидки для целевой маржи, ₽</span><b>${isNaN(x.tgt) ? "—" : fmt(Math.ceil(x.tgt))}</b></div></div>
+    <div class="ubars">${line("Цена продажи в сомах", P, "all")}${line("Комиссия WB", x.com)}${line("Эквайринг", x.acq)}${line("Логистика с учётом невыкупа", x.logist)}${line("Хранение", x.stor)}${line("Себестоимость", x.cost)}${line("Реклама", x.ads)}${line("Налог", x.tax)}
     <div class="ubr tot ${x.profit < 0 ? "neg" : ""}"><span>Прибыль</span><i><b style="width:${Math.min(100, Math.abs(x.profit) / mx * 100)}%"></b></i><span>${fmt(x.profit)}</span><span>${pf(x.margin * 100)}</span></div></div>
     <p class="note" style="margin:14px 0 0">Расходы и прибыль в сомах, как в отчётах WB. Цены WB в рублях переведены в сомы по курсу WB ${fxOf() ? `из отчёта за неделю с ${d2(fxOf().wk)}: 1 ₽ = ${String(fx).replace(".", ",")} сом` : "— курса пока нет, считаю 1 ₽ = 1 сом"}.</p>
     <p class="note" style="margin:6px 0 0">Доставка ${fmt(x.deliv)} ÷ выкуп + возврат ${fmt(x.ret)} × невыкуп ÷ выкуп = ${fmt(x.logist)} на одну продажу.</p>`;
