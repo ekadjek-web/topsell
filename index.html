@@ -337,8 +337,11 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
   <p class="sub" id="c-sub"></p>
   <div class="kpis kpis4" id="c-kpis"></div>
   <div id="c-fines" hidden>
-    <h2 style="margin-top:22px">Штрафы за заниженные габариты <span class="cnt" id="c-fcnt">0</span></h2>
-    <p class="note" id="c-finfo" style="margin:-6px 0 12px"></p>
+    <h2 style="margin-top:22px">Заказы с заниженным габаритом <span class="cnt" id="c-fcnt">0</span></h2>
+    <p class="note" id="c-fper" style="margin:-6px 0 12px"></p>
+    <div class="tools" id="c-ftools" style="display:none;margin:0 0 10px"><label>Категория<select id="c-fcat"></select></label></div>
+    <div class="kpis" id="c-fsum" style="margin:0 0 12px"></div>
+    <p class="note" id="c-finfo" style="margin:0 0 12px"></p>
     <div class="scroll"><table class="num" id="c-ftab"></table></div>
   </div>
 </div>
@@ -2613,16 +2616,26 @@ $("prc-save").addEventListener("click", async () => {
 // штрафы за габариты: d.penalty — из финотчётов WB (сом), fines.old — до первого загруженного отчёта, fines.ns/ws/we — ожидаемые; последние в рублях, переводим по курсу
 const fineK = cab => N(((data.fx || []).find(x => x.cabinet_id === cab) || {}).rate) || 1;
 const penOf = d => N(d.penalty) + N((d.fines || {}).old) * fineK(d.cabinet_id);
-function renderFines(dims) {
-  const L = dims.filter(d => d.fines && d.fines.ord).sort((a, b) => penOf(b) - penOf(a)), box = $("c-fines");
-  box.hidden = !L.length; if (!L.length) return null;
+function renderFines(dims) {   // возвращает итог по всем категориям кабинета; фильтр меняет только этот блок
+  const all = dims.filter(d => d.fines && d.fines.ord).sort((a, b) => N(b.fines.fs) - N(a.fines.fs)), box = $("c-fines");
+  box.hidden = !all.length; if (!all.length) return null;
+  const cs = $("c-fcat"), cats = [...new Set(all.map(d => d.subject).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru")), cv = cats.includes(cs.value) ? cs.value : "";
+  cs.innerHTML = `<option value="">Все категории</option>` + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join(""); cs.value = cv; cs.onchange = () => renderFines(dims);
+  $("c-ftools").style.display = cats.length < 2 ? "none" : "";
+  const L = all.filter(d => !cv || d.subject === cv);
   const k = fineK(sel.cab), T = { ord: 0, buy: 0, canc: 0, fq: 0, fs: 0, nq: 0, ns: 0, wait: 0, ws: 0, we: 0 };
   const rows = L.map(d => { const f = { ...d.fines }; for (const x of ["ns", "ws", "we"]) f[x] = N(f[x]) * k; for (const x in T) T[x] += N(f[x]); return [d, f]; });
   const two = (q, s, ap) => N(q) ? `${fmt(q)} шт.<span class="m">${ap || ""}${fmt(s)} сом</span>` : "—";
   const line = (h, f) => `<tr>${h}<td>${fmt(f.ord)}</td><td>${fmt(f.canc)}</td><td><b>${fmt(f.buy)}</b></td><td>${two(f.fq, f.fs)}</td><td>${two(f.nq, f.ns, "≈ ")}</td><td>${two(f.wait, f.ws, "до ")}</td></tr>`;
   const ph = data.photos || {}, dm = s => String(s || "").slice(8, 10) + "." + String(s || "").slice(5, 7);
   $("c-fcnt").textContent = `${L.length} арт.`;
-  $("c-finfo").textContent = `WB начисляет штраф в день выкупа за каждый заказ, оформленный, пока в карточке стояли заниженные габариты. Поэтому штрафы приходят и после исправления карточки. Ещё в пути ${fmt(T.wait)} шт.: если выкупят как обычно, добавится около ${fmt(T.we)} сом, если выкупят всё — до ${fmt(T.ws)} сом.`;
+  const as = L.map(d => String(d.fines.a)).sort(), bs = L.map(d => String(d.fines.b)).sort();
+  $("c-fper").textContent = `${cv || (cats.length === 1 ? cats[0] : "Все категории")} · заказы, оформленные с ${dm(as[0])} по ${dm(bs.at(-1))}, пока габариты в карточке были занижены`;
+  const sub = t => `<div class="d" style="color:var(--mut);font-weight:500">${t}</div>`, pc = q => `${Math.round(q / T.ord * 100)} % заказов`;
+  $("c-fsum").innerHTML = kpi("Заказано", fmt(T.ord), " шт.", sub("с заниженным габаритом"), true) + kpi("Выкуплено", fmt(T.buy), " шт.", sub(pc(T.buy))) + kpi("Отменено", fmt(T.canc), " шт.", sub("штрафа не будет")) +
+    kpi("Ещё в пути", fmt(T.wait), " шт.", sub(pc(T.wait))) + kpi("Штраф уже удержан", fmt(T.fs), " сом", sub(`${fmt(T.fq)} шт. в отчётах WB`)) +
+    kpi("Ожидается ещё (оценка)", "≈\u00a0" + fmt(T.ns + T.we), " сом", sub(`максимум ${fmt(T.ns + T.ws)}, если выкупят всё`));
+  $("c-finfo").textContent = `WB начисляет штраф в день выкупа за каждый заказ, оформленный, пока в карточке стояли заниженные габариты. Поэтому штрафы приходят и после исправления карточки. Как считается ожидаемое: ${fmt(T.nq)} шт. уже выкуплены и ждут отчёта WB (≈ ${fmt(T.ns)} сом), ${fmt(T.wait)} шт. в пути дадут около ${fmt(T.we)} сом, если их выкупят так же часто, как раньше.`;
   $("c-ftab").innerHTML = `<thead><tr><th>Товар</th><th>Заказы за период</th><th>Заказано</th><th>Отменено</th><th>Выкуплено</th><th>Штраф в отчётах WB</th><th>Выкуплены, ждут отчёта</th><th>Ещё в пути</th></tr></thead><tbody>` +
     line(`<td><b>Итого</b></td><td></td>`, T) +
     rows.map(([d, f]) => line(`<td><div class="pa">${ph[d.nm_id] ? `<img src="${esc(ph[d.nm_id])}" alt="">` : '<span class="noimg"></span>'}<div><span class="t">${esc(d.vendor_code)}</span><span class="m">WB ${esc(d.nm_id)}</span></div></div></td><td>${dm(f.a)}–${dm(f.b)}</td>`, f)).join("") + "</tbody>";
@@ -2635,12 +2648,12 @@ function renderControl() {
   if (!ded.length && !dims.length) { $("c-sub").textContent = live ? "Данных пока нет: замеры и удержания подтягиваются из WB раз в 6 часов." : "Экран работает на живых данных: подключите коннектор Supabase и нажмите «Обновить»."; ["c-kpis", "c-pat", "c-ded", "c-dims"].forEach(i => $(i).innerHTML = ""); return; }
   const since = new Date(Date.now() - 56 * 864e5).toISOString().slice(0, 10);
   const d8 = ded.filter(d => String(d.dt_bonus).slice(0, 10) >= since), sum8 = d8.reduce((t, d) => t + N(d.summ), 0), sumAll = ded.reduce((t, d) => t + N(d.summ), 0);
-  const penDims = dims.reduce((t, d) => t + penOf(d), 0), FT = renderFines(dims);
+  const FT = renderFines(dims), penDims = FT ? FT.fs : dims.reduce((t, d) => t + penOf(d), 0);
   const under = dims.filter(d => d.diff_pct != null && N(d.diff_pct) < -10), over = dims.filter(d => d.diff_pct != null && N(d.diff_pct) > 10), invalid = dims.filter(d => d.dim_valid === false), noMeas = dims.filter(d => d.m_volume == null);
   $("c-title").textContent = d8.length ? `Ошибки упаковки за 8 недель: ${fmt(sum8)} сом` : "Контроль габаритов и упаковки";
   $("c-sub").textContent = `${fmt(d8.length)} штук с неверным размером на этикетке за 8 недель, всего за полгода ${fmt(ded.length)} на ${fmt(sumAll)} сом.${penDims ? ` Штрафы за габариты: ${fmt(penDims)} сом.` : ""} ${under.length ? `${under.length} карточек с заниженными габаритами — риск штрафа.` : FT && FT.nq + FT.wait ? "Сейчас заниженных габаритов в карточках нет, но штрафы ещё приходят за заказы, оформленные до исправления." : "Заниженных габаритов не найдено."}`;
   $("c-kpis").innerHTML = kpi("Неверные вложения, 8 нед.", fmt(sum8), " сом", `<div class="d" style="color:var(--mut);font-weight:500">${d8.length} шт.</div>`, true) +
-    kpi("Штрафы за габариты", fmt(penDims), " сом", `<div class="d" style="color:var(--mut);font-weight:500">${FT && FT.nq + FT.wait ? `за полгода · ожидается ещё ≈ ${fmt(FT.ns + FT.we)}` : "за полгода"}</div>`) +
+    kpi("Штрафы за габариты", fmt(penDims), " сом", `<div class="d" style="color:var(--mut);font-weight:500">${FT ? `уже удержано${FT.nq + FT.wait ? ` · ожидается ещё ≈ ${fmt(FT.ns + FT.we)}` : ""}` : "за полгода"}</div>`) +
     kpi("Габариты занижены", under.length, " карт.", under.length ? `<div class="d down"><u>риск штрафа — показать</u></div>` : `<div class="d up">нет</div>`) +
     kpi("Габариты завышены", over.length, " карт.", over.length ? `<div class="d down"><u>переплата за логистику — показать</u></div>` : `<div class="d up">нет</div>`);
   const ks = $("c-kpis").querySelectorAll(".kpi"), go = (fs, el) => { if (fs !== undefined) { setCFold(false); $("c-cat").value = ""; $("c-st").value = fs; renderControl(); } openSubOf($(el)); $(el).scrollIntoView({ behavior: "smooth", block: "start" }); };
@@ -5008,6 +5021,7 @@ svg.hours{width:100%;height:130px;display:block;margin-top:14px}
 #prc-table .m{display:block;font-size:12px;color:var(--mut)}
 #prc-table{margin-top:6px}
 #c-ftab td{white-space:nowrap}#c-ftab td:first-child{white-space:normal;min-width:190px}@media(max-width:760px){#c-ftab{min-width:0!important;width:100%;font-size:12px}#c-ftab th{font-size:9px;padding:8px 4px!important}#c-ftab td{padding:8px 4px!important}#c-ftab td:first-child{min-width:0}#c-ftab .pa img,#c-ftab .noimg,#c-ftab th:nth-child(2),#c-ftab td:nth-child(2),#c-ftab th:nth-child(4),#c-ftab td:nth-child(4),#c-ftab th:nth-child(5),#c-ftab td:nth-child(5){display:none}}
+@media(max-width:760px){#c-fsum .kpi:last-child{grid-column:1/-1}}
 #c-ftab td .m,#c-ded td .m,#c-dims td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}
 #c-ded a,#c-dims a{color:var(--teal);font-weight:600}
 #c-pat .kpi .v{display:none}
