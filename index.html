@@ -336,6 +336,11 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
   <h2 class="lead" id="c-title" style="font-size:22px">Контроль упаковки и габаритов</h2>
   <p class="sub" id="c-sub"></p>
   <div class="kpis kpis4" id="c-kpis"></div>
+  <div id="c-fines" hidden>
+    <h2 style="margin-top:22px">Штрафы за заниженные габариты <span class="cnt" id="c-fcnt">0</span></h2>
+    <p class="note" id="c-finfo" style="margin:-6px 0 12px"></p>
+    <div class="scroll"><table class="num" id="c-ftab"></table></div>
+  </div>
 </div>
 <div class="ss" data-ss="ded" data-t="Неверные вложения">
   <h2>Неверные вложения <span class="cnt" id="c-dcnt">0</span></h2>
@@ -2446,7 +2451,7 @@ function fullReportPages() {
     planHtml = k4([["Цель", SN.target ? fmt(SN.target) + " сом" : "—", "прибыль за сезон"], ["По плану", fmt(Math.round(PP)) + " сом", ""], ["Выполнено", T.started ? Math.round(T.fact / Math.max(1, T.planTo) * 100) + " %" : "—", T.started ? "от плана на вчера" : `старт ${dd(SN.from)}`], ["Прогноз", T.started ? Math.round(T.forecast / Math.max(1, T.total) * 100) + " %" : "—", "плана сезона по темпу"]]);
     if (T.started && T.fact < T.planTo * 0.9) todo.push(`План отстаёт: нужно выкупать ${fmt(Math.round(T.need))} сом в день вместо ${fmt(Math.round(T.pace))}.`); }
   const ded = (data.deductions || []).filter(d => d.cabinet_id === cab), dims = (data.dims || []).filter(d => d.cabinet_id === cab), d8 = ded.filter(d => String(d.dt_bonus).slice(0, 10) >= addD(today, -56));
-  const under = dims.filter(d => d.diff_pct != null && N(d.diff_pct) < -10).length, penD = dims.reduce((t, d) => t + N(d.penalty), 0);
+  const under = dims.filter(d => d.diff_pct != null && N(d.diff_pct) < -10).length, penD = dims.reduce((t, d) => t + penOf(d), 0);
   if (d8.length) todo.push(`Ошибки упаковки: ${d8.length} шт. за 8 недель — проверить маркировку размеров в цеху.`);
   if (under) todo.push(`Исправить заниженные габариты в ${under} карточках — риск штрафа.`);
   const allS = [...m4.values()].reduce((t, x) => ({ rev: t.rev + x.rev, sq: t.sq + x.sq, np: t.np + x.np }), { rev: 0, sq: 0, np: 0 });
@@ -2605,6 +2610,24 @@ $("prc-save").addEventListener("click", async () => {
 
 
 /* ---------- Контроль: неверные вложения и габариты ---------- */
+// штрафы за габариты: d.penalty — из финотчётов WB (сом), fines.old — до первого загруженного отчёта, fines.ns/ws/we — ожидаемые; последние в рублях, переводим по курсу
+const fineK = cab => N(((data.fx || []).find(x => x.cabinet_id === cab) || {}).rate) || 1;
+const penOf = d => N(d.penalty) + N((d.fines || {}).old) * fineK(d.cabinet_id);
+function renderFines(dims) {
+  const L = dims.filter(d => d.fines && d.fines.ord).sort((a, b) => penOf(b) - penOf(a)), box = $("c-fines");
+  box.hidden = !L.length; if (!L.length) return null;
+  const k = fineK(sel.cab), T = { ord: 0, buy: 0, canc: 0, fq: 0, fs: 0, nq: 0, ns: 0, wait: 0, ws: 0, we: 0 };
+  const rows = L.map(d => { const f = { ...d.fines }; for (const x of ["ns", "ws", "we"]) f[x] = N(f[x]) * k; for (const x in T) T[x] += N(f[x]); return [d, f]; });
+  const two = (q, s, ap) => N(q) ? `${fmt(q)} шт.<span class="m">${ap || ""}${fmt(s)} сом</span>` : "—";
+  const line = (h, f) => `<tr>${h}<td>${fmt(f.ord)}</td><td>${fmt(f.canc)}</td><td><b>${fmt(f.buy)}</b></td><td>${two(f.fq, f.fs)}</td><td>${two(f.nq, f.ns, "≈ ")}</td><td>${two(f.wait, f.ws, "до ")}</td></tr>`;
+  const ph = data.photos || {}, dm = s => String(s || "").slice(8, 10) + "." + String(s || "").slice(5, 7);
+  $("c-fcnt").textContent = `${L.length} арт.`;
+  $("c-finfo").textContent = `WB начисляет штраф в день выкупа за каждый заказ, оформленный, пока в карточке стояли заниженные габариты. Поэтому штрафы приходят и после исправления карточки. Ещё в пути ${fmt(T.wait)} шт.: если выкупят как обычно, добавится около ${fmt(T.we)} сом, если выкупят всё — до ${fmt(T.ws)} сом.`;
+  $("c-ftab").innerHTML = `<thead><tr><th>Товар</th><th>Заказы за период</th><th>Заказано</th><th>Отменено</th><th>Выкуплено</th><th>Штраф в отчётах WB</th><th>Выкуплены, ждут отчёта</th><th>Ещё в пути</th></tr></thead><tbody>` +
+    line(`<td><b>Итого</b></td><td></td>`, T) +
+    rows.map(([d, f]) => line(`<td><div class="pa">${ph[d.nm_id] ? `<img src="${esc(ph[d.nm_id])}" alt="">` : '<span class="noimg"></span>'}<div><span class="t">${esc(d.vendor_code)}</span><span class="m">WB ${esc(d.nm_id)}</span></div></div></td><td>${dm(f.a)}–${dm(f.b)}</td>`, f)).join("") + "</tbody>";
+  return T;
+}
 function renderControl() {
   const ded = (data.deductions || []).filter(d => d.cabinet_id === sel.cab);
   const dims = (data.dims || []).filter(d => d.cabinet_id === sel.cab);
@@ -2612,16 +2635,16 @@ function renderControl() {
   if (!ded.length && !dims.length) { $("c-sub").textContent = live ? "Данных пока нет: замеры и удержания подтягиваются из WB раз в 6 часов." : "Экран работает на живых данных: подключите коннектор Supabase и нажмите «Обновить»."; ["c-kpis", "c-pat", "c-ded", "c-dims"].forEach(i => $(i).innerHTML = ""); return; }
   const since = new Date(Date.now() - 56 * 864e5).toISOString().slice(0, 10);
   const d8 = ded.filter(d => String(d.dt_bonus).slice(0, 10) >= since), sum8 = d8.reduce((t, d) => t + N(d.summ), 0), sumAll = ded.reduce((t, d) => t + N(d.summ), 0);
-  const penDims = dims.reduce((t, d) => t + N(d.penalty), 0);
+  const penDims = dims.reduce((t, d) => t + penOf(d), 0), FT = renderFines(dims);
   const under = dims.filter(d => d.diff_pct != null && N(d.diff_pct) < -10), over = dims.filter(d => d.diff_pct != null && N(d.diff_pct) > 10), invalid = dims.filter(d => d.dim_valid === false), noMeas = dims.filter(d => d.m_volume == null);
   $("c-title").textContent = d8.length ? `Ошибки упаковки за 8 недель: ${fmt(sum8)} сом` : "Контроль габаритов и упаковки";
-  $("c-sub").textContent = `${fmt(d8.length)} штук с неверным размером на этикетке за 8 недель, всего за полгода ${fmt(ded.length)} на ${fmt(sumAll)} сом.${penDims ? ` Штрафы за габариты: ${fmt(penDims)} сом.` : ""} ${under.length ? `${under.length} карточек с заниженными габаритами — риск штрафа.` : "Заниженных габаритов не найдено."}`;
+  $("c-sub").textContent = `${fmt(d8.length)} штук с неверным размером на этикетке за 8 недель, всего за полгода ${fmt(ded.length)} на ${fmt(sumAll)} сом.${penDims ? ` Штрафы за габариты: ${fmt(penDims)} сом.` : ""} ${under.length ? `${under.length} карточек с заниженными габаритами — риск штрафа.` : FT && FT.nq + FT.wait ? "Сейчас заниженных габаритов в карточках нет, но штрафы ещё приходят за заказы, оформленные до исправления." : "Заниженных габаритов не найдено."}`;
   $("c-kpis").innerHTML = kpi("Неверные вложения, 8 нед.", fmt(sum8), " сом", `<div class="d" style="color:var(--mut);font-weight:500">${d8.length} шт.</div>`, true) +
-    kpi("Штрафы за габариты", fmt(penDims), " сом", `<div class="d" style="color:var(--mut);font-weight:500">за полгода</div>`) +
+    kpi("Штрафы за габариты", fmt(penDims), " сом", `<div class="d" style="color:var(--mut);font-weight:500">${FT && FT.nq + FT.wait ? `за полгода · ожидается ещё ≈ ${fmt(FT.ns + FT.we)}` : "за полгода"}</div>`) +
     kpi("Габариты занижены", under.length, " карт.", under.length ? `<div class="d down"><u>риск штрафа — показать</u></div>` : `<div class="d up">нет</div>`) +
     kpi("Габариты завышены", over.length, " карт.", over.length ? `<div class="d down"><u>переплата за логистику — показать</u></div>` : `<div class="d up">нет</div>`);
   const ks = $("c-kpis").querySelectorAll(".kpi"), go = (fs, el) => { if (fs !== undefined) { setCFold(false); $("c-cat").value = ""; $("c-st").value = fs; renderControl(); } openSubOf($(el)); $(el).scrollIntoView({ behavior: "smooth", block: "start" }); };
-  [[undefined, "c-ded"], ["Занижены", "c-dfil"], ["Занижены", "c-dfil"], ["Завышены", "c-dfil"]].forEach(([fs, el], i) => { const k = ks[i]; if (!k) return; k.classList.add("clk"); k.tabIndex = 0; k.setAttribute("role", "button"); k.onclick = () => go(fs, el); k.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(fs, el); } }; });
+  [[undefined, "c-ded"], FT ? [undefined, "c-fines"] : ["", "c-dfil"], ["Занижены", "c-dfil"], ["Завышены", "c-dfil"]].forEach(([fs, el], i) => { const k = ks[i]; if (!k) return; k.classList.add("clk"); k.tabIndex = 0; k.setAttribute("role", "button"); k.onclick = () => go(fs, el); k.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(fs, el); } }; });
   // закономерности
   const byArt = {}, bySwap = {};
   for (const d of ded) { const a = d.old_vendor_code || d.nm_id; byArt[a] = (byArt[a] || 0) + 1; const k = `${d.old_size} → ${d.new_size}`; bySwap[k] = (bySwap[k] || 0) + 1; }
@@ -2643,7 +2666,7 @@ function renderControl() {
   cSel.value = cats.includes(cv) ? cv : "";
   const fc = cSel.value, fs = $("c-st").value;
   $("c-reset").hidden = !(fc || fs);
-  const list = [...dims].filter(d => (!fc || d.subject === fc) && (!fs || st(d)[1] === fs)).sort((a, b) => rank(a) - rank(b) || N(b.penalty) - N(a.penalty) || String(a.vendor_code).localeCompare(String(b.vendor_code), "ru", { numeric: true }));
+  const list = [...dims].filter(d => (!fc || d.subject === fc) && (!fs || st(d)[1] === fs)).sort((a, b) => rank(a) - rank(b) || penOf(b) - penOf(a) || String(a.vendor_code).localeCompare(String(b.vendor_code), "ru", { numeric: true }));
   $("c-mcnt").textContent = live || dims.length ? (fc || fs ? `${list.length} из ${dims.length}` : `${dims.length} карт.`) : "—";
   const sz = (l, w, h) => l == null ? "—" : `${N(l)}×${N(w)}×${N(h)}`;
   $("c-dims").innerHTML = `<thead><tr><th>Товар</th><th>В карточке, см</th><th>Объём, л</th><th>Замер WB, см</th><th>Объём, л</th><th>Разница</th><th>Статус</th><th>Штраф</th></tr></thead><tbody>` +
@@ -2651,7 +2674,7 @@ function renderControl() {
       <td>${sz(d.dim_length, d.dim_width, d.dim_height)}</td><td>${d.card_volume == null ? "—" : String(N(d.card_volume)).replace(".", ",")}</td>
       <td>${sz(d.m_length, d.m_width, d.m_height)}${d.measured_at ? `<span class="m">${d2(d.measured_at)}${d.m_photo && /^https:\/\//.test(d.m_photo) ? ` · <a href="${esc(d.m_photo)}" target="_blank" rel="noopener">фото</a>` : ""}</span>` : ""}</td>
       <td>${d.m_volume == null ? "—" : String(N(d.m_volume)).replace(".", ",")}</td><td class="${N(d.diff_pct) < -10 ? "neg" : ""}">${d.diff_pct == null ? "—" : (N(d.diff_pct) > 0 ? "+" : "") + String(N(d.diff_pct)).replace(".", ",") + "%"}</td>
-      <td><span class="pill ${k}">${t}</span></td><td>${N(d.penalty) ? fmt(d.penalty) : "—"}</td></tr>`; }).join("") + "</tbody>";
+      <td><span class="pill ${k}">${t}</span></td><td>${penOf(d) ? fmt(penOf(d)) : "—"}</td></tr>`; }).join("") + "</tbody>";
 }
 
 
@@ -4984,7 +5007,8 @@ svg.hours{width:100%;height:130px;display:block;margin-top:14px}
 .prr button:disabled,.prb button:disabled{opacity:.5;cursor:default}
 #prc-table .m{display:block;font-size:12px;color:var(--mut)}
 #prc-table{margin-top:6px}
-#c-ded td .m,#c-dims td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}
+#c-ftab td{white-space:nowrap}#c-ftab td:first-child{white-space:normal;min-width:190px}@media(max-width:760px){#c-ftab{min-width:0!important;width:100%;font-size:12px}#c-ftab th{font-size:9px;padding:8px 4px!important}#c-ftab td{padding:8px 4px!important}#c-ftab td:first-child{min-width:0}#c-ftab .pa img,#c-ftab .noimg,#c-ftab th:nth-child(2),#c-ftab td:nth-child(2),#c-ftab th:nth-child(4),#c-ftab td:nth-child(4),#c-ftab th:nth-child(5),#c-ftab td:nth-child(5){display:none}}
+#c-ftab td .m,#c-ded td .m,#c-dims td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}
 #c-ded a,#c-dims a{color:var(--teal);font-weight:600}
 #c-pat .kpi .v{display:none}
 @media(max-width:700px){nav{grid-template-columns:repeat(3,1fr)!important}}
