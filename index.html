@@ -352,37 +352,14 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 </div>
 <div class="ss" data-ss="comp" data-t="Конкуренты">
   <h2>Конкуренты <span class="cnt" id="cp-cnt">0</span></h2>
-  <div class="cpsoon card">Раздел в разработке. Данные по конкурентам появятся здесь позже.</div>
-  <p class="note" id="cp-info" style="margin:-6px 0 12px"></p>
-  <div class="card adcard cpmine">
-    <div class="adch"><h2 style="margin:0">Мои артикулы под анализом <span class="cnt" id="cp-own-cnt">0</span></h2><button type="button" class="save" id="cp-pick-open">Добавить артикул</button></div>
-    <p class="note" style="margin:4px 0 0">Отметьте свои артикулы — по каждому Wildbox подберёт похожих конкурентов, а сайт будет следить за их ценами и остатками. Убрать артикул из слежки — кнопка «Удалить».</p>
-    <div id="cp-pick" class="cppick" hidden>
-      <div class="cppkh"><input id="cp-pick-q" placeholder="Поиск по артикулу или категории"><span class="m" id="cp-pick-n"></span></div>
-      <div id="cp-pick-list" class="cppkl"></div>
-      <div class="cppkf"><button type="button" class="save" id="cp-pick-save">Сохранить</button><button type="button" class="lnk" id="cp-pick-cancel">Отмена</button><span class="note" id="cp-pick-st" style="margin:0"></span></div>
-    </div>
-    <div id="cp-mine"></div>
+  <p class="note" id="cp-info" style="margin:-6px 0 0"></p>
+  <div class="pptabs" role="tablist" id="cp-tabs"><button type="button" role="tab" aria-selected="true" data-ct="find">Конкуренты</button><button type="button" role="tab" aria-selected="false" data-ct="sig">Цены и сигналы</button></div>
+  <div id="cq"></div>
+  <div id="cp-sig" hidden>
+    <div id="cp-match"></div>
+    <div id="cp-alerts"></div>
+    <div class="scroll stick"><table class="num" id="cp-table"></table></div>
   </div>
-  <div id="cp-match"></div>
-  <div class="card adcard cpadd">
-    <div class="adch"><h2 style="margin:0">Добавить конкурентов вручную</h2></div>
-    <div class="cpform">
-      <label class="cpwide">Артикулы или ссылки WB — сразу несколько<textarea id="cp-nm" rows="2" placeholder="123456789, 987654321&#10;или вставьте ссылки на карточки WB — каждую с новой строки"></textarea></label>
-      <label>Сравнивать с моим<select id="cp-own"><option value="">— не привязывать —</option></select></label>
-      <label>Заметка<input id="cp-note" maxlength="120" placeholder="чем интересны"></label>
-      <button type="button" class="save" id="cp-add">Следить</button>
-    </div>
-    <div class="cpchips" id="cp-parsed"></div>
-    <p class="note" id="cp-st" style="margin:8px 0 0"></p>
-    <div class="cpsug">
-      <div class="adch" style="margin-top:14px"><h3 style="margin:0">Подобрать похожих на мой артикул</h3><button type="button" class="lnk" id="cp-req">Подобрать похожих</button></div>
-      <p class="note" style="margin:4px 0 0">Выберите свой артикул в поле «Сравнивать с моим» и нажмите «Подобрать похожих» — при ближайшем обновлении Wildbox соберёт до 20 самых продаваемых карточек из карусели «Похожие» WB. Отметьте нужные галочками и нажмите «Следить за выбранными».</p>
-      <div id="cp-sugg"></div>
-    </div>
-  </div>
-  <div id="cp-alerts"></div>
-  <div class="scroll stick"><table class="num" id="cp-table"></table></div>
 </div>
 </section>
 <section id="v-season" hidden>
@@ -2704,44 +2681,24 @@ function renderComp() {
   const cab = sel.cab, C = data.comp || {}, watch = (C.watch || []).filter(w => w.cabinet_id === cab);
   const meta = new Map((C.meta || []).map(m => [String(m.nm), m]));
   const vc = new Map(); for (const p of [...(data.prices || []), ...(data.sizes || [])]) if (p.cabinet_id === cab && p.vendor_code && !vc.has(String(p.nm_id))) vc.set(String(p.nm_id), p.vendor_code);
-  const own = $("cp-own"), cur = own.value;
-  own.innerHTML = `<option value="">— не привязывать —</option>` + [...vc.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), "ru")).map(([nm, v]) => `<option value="${nm}">${esc(v)}</option>`).join("");
-  own.value = cur;
-  $("cp-cnt").textContent = watch.length;
-  const have = new Set(watch.map(w => String(w.comp_nm))), reqs = (C.req || []).filter(r => r.cabinet_id === cab), sg = (C.sugg || []).filter(g => g.cabinet_id === cab);
-  const owns = [...new Set([...reqs.map(r => String(r.own_nm)), ...sg.map(g => String(g.own_nm)), ...(C.sugghid || []).filter(h => h.cabinet_id === cab).map(h => String(h.own_nm))])];
-  phQueue([...owns, ...sg.map(g => String(g.nm))]);
-  $("cp-sugg").innerHTML = owns.map(o => { const r = reqs.find(x => String(x.own_nm) === o), all = sg.filter(g => String(g.own_nm) === o && !have.has(String(g.nm)));
-    const ownPh = (data.photos || {})[o], withD = all.map(g => ({ g, d: g.phd != null ? N(g.phd) : phDist(o, g.nm) })).sort((a, b) => (a.d ?? 99) - (b.d ?? 99) || N(b.g.orders30) - N(a.g.orders30));
-    const same = withD.filter(x => x.d != null && x.d <= PH_SAME), rest = withD.filter(x => !(x.d != null && x.d <= PH_SAME)), wait = withD.some(x => x.d == null) || N((C.phwait || {})[o]) > 0, hid = N(((C.sugghid || []).find(h => h.cabinet_id === cab && String(h.own_nm) === o) || {}).n), pend = N((C.phwait || {})[o]);
-    const card = ({ g, d }) => { const ph = (data.photos || {})[String(g.nm)];
-      return `<label class="cpsgi${d != null && d <= PH_SAME ? " same" : ""}"><input type="checkbox" data-own="${o}" value="${g.nm}">${ph ? `<img class="cpth" src="${ph}" alt="">` : `<span class="cpth ph0">нет фото</span>`}<span><b>${esc(g.name || "Артикул " + g.nm)}</b>${d != null ? `<span class="pill ${d <= PH_SAME ? "ok" : d <= PH_NEAR ? "soon" : ""}">${d <= PH_SAME ? "фото совпадает" : d <= PH_NEAR ? "фото похоже" : "фото другое"} · ${Math.round((1 - d / 64) * 100)} %</span>` : ""}${g.am ? `<span class="cpam">${Object.entries(g.am).map(([k, v]) => `<i class="${v.ok ? "y" : "n"}" title="ваш: ${esc((v.own || []).join(", "))} · у него: ${esc((v.comp || []).join(", "))}">${esc(k)} ${v.ok ? "✓" : "✗"}</i>`).join("")}</span>` : ""}<span class="m">${g.brand ? esc(g.brand) + " · " : ""}<span class="wbn">WB ${g.nm}</span><a class="wbl" href="https://www.wildberries.ru/catalog/${g.nm}/detail.aspx" target="_blank" rel="noopener" title="Открыть карточку на сайте WB">${WB_EYE}</a> · ${g.price ? fmt(g.price) + " ₽" : "—"} · ${fmt(Math.round(N(g.orders30) / 30 * 10) / 10)} заказов/день${g.rating ? " · ★ " + String(g.rating).replace(".", ",") : ""}</span></span></label>`; };
-    return `<div class="cpsg"><div class="cpsgh">${ownPh ? `<a href="${wbUrl(o)}" target="_blank" rel="noopener" title="Открыть на WB"><img class="cpth own" src="${ownPh}" alt=""></a>` : ""}<b>Конкуренты для «<a class="wbl" href="${wbUrl(o)}" target="_blank" rel="noopener">${esc(vc.get(o) || o)}</a>»</b>${r && !r.done_at ? '<span class="pill soon">ищем — до 6 часов</span>' : ""}${all.length ? `${same.length ? `<button type="button" class="lnk" data-same="${o}">Отметить с совпадающим фото (${same.length})</button>` : ""}<label class="m"><input type="checkbox" data-sa="${o}"> выбрать все</label><button type="button" class="save" data-go="${o}">Следить за выбранными</button>` : ""}</div>` +
-      (all.length ? (same.length ? `<div class="m cpsgt">Фото совпадает с вашим — скорее всего, тот же товар у другого продавца: ${same.length}</div><div class="cpsgl">${same.map(card).join("")}</div>` : `<p class="note" style="margin:6px 0 0">${wait ? "Сравниваем фото — загружаются миниатюры карточек…" : "Карточек с таким же фото не нашлось — ниже похожие товары."}</p>`) +
-        (rest.length ? `<details class="cpsgr" ${same.length ? "" : "open"}><summary class="m">${rest.some(x => x.d != null) ? "Похожее фото, но не то же самое" : "Ещё не сравнены"}: ${rest.length}</summary><div class="cpsgl">${rest.map(card).join("")}</div></details>` : "") +
-        `<p class="note cpsgt">${hid ? `Скрыто ${hid} карточек с другим фото. ` : ""}${pend ? `Ещё ${pend} карточек ждут загрузки фото — проверим в течение часа.` : ""}${PH_SCAN ? " Сравниваю фото…" : ""}</p>`
-      : hid ? `<p class="note" style="margin:6px 0 0">Проверили ${hid} похожих карточек — ни у одной фото не совпадает с вашим.${pend ? ` Ещё ${pend} ждут загрузки фото.` : ""}</p>` : r && r.done_at ? '<p class="note" style="margin:4px 0 0">Новых похожих нет — все уже в слежке или Wildbox ничего не нашёл.</p>' : "") + "</div>"; }).join("");
-  const lastD = ((C.daily || []).map(r => String(r[1]).slice(0, 10)).sort().at(-1));
-  $("cp-info").textContent = `Цены, остатки и заказы чужих карточек — по данным Wildbox, в рублях WB (цена со скидкой продавца, до СПП). Обновляются каждые 6 часов; Wildbox отдаёт данные с задержкой около суток${lastD ? `, последние — за ${d2(lastD)}` : ""}. Новый артикул появится после ближайшего обновления.`;
   const rows = watch.map(w => { const c = compStat(w.comp_nm), o = w.own_nm ? compStat(w.own_nm) : null, vo = w.own_nm ? vc.get(String(w.own_nm)) || String(w.own_nm) : null; return { w, c, o, vo, m: meta.get(String(w.comp_nm)) || {}, sig: c ? compSignals(w, c, o, vo) : [] }; });
   const al = rows.flatMap(r => r.sig.filter(x => x.k !== "info").map(x => ({ ...x, r })));
   $("segn-goods-comp") && ($("segn-goods-comp").textContent = al.length ? al.length : "");
   $("cp-alerts").innerHTML = al.length ? `<div class="cpal">${al.map(x => `<div class="cpa ${CP_K[x.k][0]}"><span class="pill ${CP_K[x.k][0]}">${CP_K[x.k][1]}</span><div><b>${esc(x.r.m.name || "Артикул " + x.r.w.comp_nm)}</b> · <span class="m">WB ${x.r.w.comp_nm}${x.r.vo ? " · против «" + esc(x.r.vo) + "»" : ""}</span><div>${x.t}</div><div class="m">Что делать: ${x.a}</div></div></div>`).join("")}</div>` : (rows.some(r => r.c) ? `<p class="note">Сигналов нет: цены и остатки конкурентов за неделю без резких изменений.</p>` : "");
   const spark = s => { const v = s.slice(-14).map(x => x.price).filter(Boolean); if (v.length < 2) return ""; const mn = Math.min(...v), mx = Math.max(...v), W = 90, H = 24; return `<svg class="cpsp" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="1.6" points="${v.map((p, i) => `${(i / (v.length - 1) * W).toFixed(1)},${(H - 2 - (mx > mn ? (p - mn) / (mx - mn) : .5) * (H - 4)).toFixed(1)}`).join(" ")}"/></svg>`; };
   const ch = (a, b) => a && b ? `<span class="m ${a < b ? "down" : a > b ? "up" : ""}">${a === b ? "без изм." : (a > b ? "+" : "−") + Math.abs(Math.round((a / b - 1) * 100)) + " % к нед."}</span>` : "";
-  $("cp-table").innerHTML = `<thead><tr><th>Конкурент</th><th>Цена, ₽</th><th>Мой артикул, ₽</th><th>Остаток</th><th>Заказов в день</th><th>Рейтинг</th><th class="l">Сигнал</th><th></th></tr></thead><tbody>` +
-    (rows.length ? rows.map(({ w, c, o, vo, m, sig }) => `<tr><td style="text-align:left"><b>${esc(m.name || "Артикул " + w.comp_nm)}</b>${w.auto ? ` <span class="pill ok" title="${esc(cpMatchTxt(w.match))}">закреплён автоматически</span>` : ""}<span class="m">${m.brand ? esc(m.brand) + " · " : ""}<span class="wbn">WB ${w.comp_nm}</span><a class="wbl" href="https://www.wildberries.ru/catalog/${w.comp_nm}/detail.aspx" target="_blank" rel="noopener" title="Открыть карточку на сайте WB">${WB_EYE}</a>${w.note ? " · " + esc(w.note) : ""}</span></td>` +
+  $("cp-table").innerHTML = `<thead><tr><th>Конкурент</th><th>Цена, ₽</th><th>Мой артикул, ₽</th><th>Остаток</th><th>Заказов в день<span class="m">оценка Wildbox</span></th><th>Рейтинг</th><th class="l">Сигнал</th><th></th></tr></thead><tbody>` +
+    (rows.length ? rows.map(({ w, c, o, vo, m, sig }) => `<tr><td style="text-align:left"><b>${esc(m.name || "Артикул " + w.comp_nm)}</b>${w.auto ? ` <span class="pill ok" title="${esc(cpMatchTxt(w.match))}">закреплён автоматически, не подтверждён</span>` : ""}<span class="m">${m.brand ? esc(m.brand) + " · " : ""}<span class="wbn">WB ${w.comp_nm}</span><a class="wbl" href="https://www.wildberries.ru/catalog/${w.comp_nm}/detail.aspx" target="_blank" rel="noopener" title="Открыть карточку на сайте WB">${WB_EYE}</a>${w.note ? " · " + esc(w.note) : ""}</span></td>` +
       (c ? `<td><b>${fmt(c.last.price)}</b>${spark(c.s)}${ch(c.last.price, c.p7)}</td><td>${o ? `${fmt(o.last.price)}<span class="m">«${esc(vo)}»${c.last.price && o.last.price ? ` · он ${c.last.price < o.last.price ? "дешевле" : "дороже"} на ${Math.abs(Math.round((c.last.price / o.last.price - 1) * 100))} %` : ""}</span>` : vo ? `<span class="m">«${esc(vo)}» — ждём данные</span>` : "—"}</td>` +
         `<td class="${c.last.qty === 0 ? "neg" : ""}">${c.last.qty == null ? "—" : fmt(c.last.qty)}${c.cover != null ? `<span class="m">~${Math.round(c.cover)} дн.</span>` : ""}</td><td>${fmt(Math.round(c.ordDay * 10) / 10)}${o ? `<span class="m">у вас ${fmt(Math.round(o.ordDay * 10) / 10)}</span>` : ""}</td><td>${c.last.rating != null ? String(c.last.rating).replace(".", ",") : "—"}<span class="m">${fmt(c.last.reviews)} отз.</span></td>` +
         `<td class="l">${sig.length ? sig.map(x => `<span class="pill ${CP_K[x.k][0]}">${CP_K[x.k][1]}</span>`).join(" ") : '<span class="m">спокойно</span>'}</td>`
       : `<td colspan="6" class="l"><span class="m">ждём первые данные — появятся после ближайшего обновления</span></td>`) +
       `<td>${w.own_nm && c && o ? `<button type="button" class="lnk" data-mt="${w.comp_nm}" data-mo="${w.own_nm}" title="Зафиксировать, что вы снизили цену до этого конкурента — сайт 3 дня будет следить за ним и вашими заказами">Я снизил до него</button><br>` : ""}<button type="button" class="lnk" data-off="${w.comp_nm}" title="Убрать из анализа — больше не будет подбираться автоматически">Убрать</button></td></tr>`).join("")
-    : `<tr><td colspan="8" class="empty">Пока никого не отслеживаем. Нажмите «Добавить артикул» выше или впишите артикул WB конкурента вручную.</td></tr>`) + "</tbody>";
-  renderCompMine(vc, watch); renderCompMatch(vc, meta);
+    : `<tr><td colspan="8" class="empty">Пока нет подтверждённых конкурентов. Найдите их или добавьте по артикулу на вкладке «Конкуренты».</td></tr>`) + "</tbody>";
+  renderCompMatch(vc, meta); cqOpen();
 }
 /* сравнение фото: разностный хеш 9×8 (dHash) по миниатюре; 0 — одинаковые, 64 — совсем разные */
 const PH_SAME = 10, PH_NEAR = 18, PHH = new Map(), PHB = new Set();
-let phTimer = 0;
 function phHash(src) {
   return new Promise(res => { const im = new Image(); im.onload = () => { try {
       const c = document.createElement("canvas"); c.width = 9; c.height = 8; const x = c.getContext("2d", { willReadFrequently: true });
@@ -2750,16 +2707,11 @@ function phHash(src) {
       const bits = []; for (let r = 0; r < 8; r++) for (let k = 0; k < 8; k++) bits.push(g[r * 9 + k] > g[r * 9 + k + 1] ? 1 : 0);
       res(bits); } catch (e) { res(null); } }; im.onerror = () => res(null); im.src = src; });
 }
-function phQueue(nms) {
-  const todo = nms.map(String).filter(nm => !PHH.has(nm) && !PHB.has(nm) && (data.photos || {})[nm]); if (!todo.length) return;
-  todo.forEach(nm => PHB.add(nm));
-  Promise.all(todo.map(async nm => { const h = await phHash(data.photos[nm]); PHB.delete(nm); if (h) PHH.set(nm, h); })).then(() => { clearTimeout(phTimer); phTimer = setTimeout(() => { renderComp(); }, 50); });
-}
 const phDist = (a, b) => { const x = PHH.get(String(a)), y = PHH.get(String(b)); if (!x || !y) return null; let n = 0; for (let i = 0; i < 64; i++) if (x[i] !== y[i]) n++; return n; };
 // Сравнение фото кандидатов пачками: миниатюры берём из базы, считаем отличие, сохраняем; карточки с другим фото скрываем
 let PH_SCAN = false;
 async function phScan() {
-  if (PH_SCAN || !MCPH || !live) return; PH_SCAN = true; let pinned = 0;
+  if (PH_SCAN || !MCPH || !live) return; PH_SCAN = true; let n = 0;
   const sqlq = async q => { let r = parseRows(await MCPH.callTool("Supabase", "execute_sql", { project_id: PROJECT, query: `select ${q} as data` })); if (typeof r === "string") try { r = JSON.parse(r); } catch (e) {} return r; };
   try {
     for (let guard = 0; guard < 40; guard++) {
@@ -2771,77 +2723,16 @@ async function phScan() {
       const rows = [];
       for (const g of part) { const src = ph[String(g.nm)]; PHB.add("x" + g.nm); if (!src) continue; const h = await phHash(src); if (!h) continue; PHH.set(String(g.nm), h);
         const d = phDist(own, g.nm); g.phd = d; rows.push({ own: Number(own), nm: Number(g.nm), d }); if (d <= PH_NEAR) data.photos[String(g.nm)] = src; }
-      if (rows.length) { const res = await sqlq(`comp_phd_save(${sq(cab)}::uuid, ${sq(JSON.stringify(rows))}::json)`); if (res && N(res.pinned)) pinned += N(res.pinned); }
+      if (rows.length) { await sqlq(`comp_phd_save(${sq(cab)}::uuid, ${sq(JSON.stringify(rows))}::json)`); n += rows.length; }
       const gone = rows.filter(r => r.d > PH_NEAR);
       if (gone.length) { C.sugg = C.sugg.filter(g => !(g.cabinet_id === cab && gone.some(r => String(r.own) === String(g.own_nm) && String(r.nm) === String(g.nm))));
         C.sugghid = C.sugghid || []; let h = C.sugghid.find(x => x.cabinet_id === cab && String(x.own_nm) === own); if (!h) C.sugghid.push(h = { cabinet_id: cab, own_nm: Number(own), n: 0 }); h.n = N(h.n) + gone.length; }
       renderComp();
     }
   } catch (e) { console.log("phScan", e); }
-  PH_SCAN = false; renderComp();
-  if (pinned) { $("cp-st").textContent = `Автоматически закреплено конкурентов: ${pinned} — фото и характеристики совпали.`; loadLive(); }
+  PH_SCAN = false; if (n && CQ.st) cqLoad(CQ.own); else renderComp();
 }
 const cpMatchTxt = m => m ? "Совпало: " + Object.entries(m).map(([k, v]) => `${k} — ${(v.comp || []).join(", ")}`).join("; ") : "";
-/* мои артикулы под анализом: выбор по категориям */
-const cpSubj = () => { const m = new Map(); for (const p of [...(data.products || []), ...(data.prices || [])]) if (p.cabinet_id === sel.cab && p.subject && !m.has(String(p.nm_id))) m.set(String(p.nm_id), p.subject); return m; };
-const cpOwnSet = () => new Set(((data.comp || {}).own || []).filter(o => o.cabinet_id === sel.cab).map(o => String(o.nm_id)));
-function renderCompMine(vc, watch) {
-  const C = data.comp || {}, own = (C.own || []).filter(o => o.cabinet_id === sel.cab), subj = cpSubj();
-  const reqs = (C.req || []).filter(r => r.cabinet_id === sel.cab), sg = (C.sugg || []).filter(g => g.cabinet_id === sel.cab);
-  $("cp-own-cnt").textContent = own.length;
-  const groups = new Map(); for (const o of own) { const k = subj.get(String(o.nm_id)) || "Без категории"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); }
-  $("cp-mine").innerHTML = own.length ? [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], "ru")).map(([k, l]) => `<div class="cpmg"><div class="m cpmgh">${esc(k)} · ${l.length}</div>${l.map(o => { const nm = String(o.nm_id), n = watch.filter(w => String(w.own_nm) === nm).length, r = reqs.find(x => String(x.own_nm) === nm), ns = sg.filter(g => String(g.own_nm) === nm).length;
-      const st = n ? `${n} ${n === 1 ? "конкурент" : n < 5 ? "конкурента" : "конкурентов"} в слежке` : r && !r.done_at ? "подбираем похожих — до 6 часов" : ns ? `найдено похожих: ${ns} — отметьте ниже` : "конкурентов пока нет";
-      return `<div class="cpmi"><div><b>${esc(vc.get(nm) || nm)}</b><span class="m">WB ${nm} · ${st}</span></div><button type="button" class="lnk" data-rq="${nm}">Подобрать похожих</button><button type="button" class="lnk neg" data-del="${nm}">Удалить</button></div>`; }).join("")}</div>`).join("")
-    : `<p class="note" style="margin:10px 0 0">Пока не выбрано ни одного артикула. Нажмите «Добавить артикул».</p>`;
-}
-function renderCompPick() {
-  const vc = new Map(); for (const p of [...(data.prices || []), ...(data.sizes || [])]) if (p.cabinet_id === sel.cab && p.vendor_code && !vc.has(String(p.nm_id))) vc.set(String(p.nm_id), p.vendor_code);
-  const subj = cpSubj(), q = $("cp-pick-q").value.trim().toLowerCase(), checked = CP_PICK;
-  const groups = new Map(); for (const [nm, v] of vc) { const k = subj.get(nm) || "Без категории"; if (q && !String(v).toLowerCase().includes(q) && !nm.includes(q) && !k.toLowerCase().includes(q)) continue; if (!groups.has(k)) groups.set(k, []); groups.get(k).push([nm, v]); }
-  $("cp-pick-list").innerHTML = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], "ru")).map(([k, l]) => { l.sort((a, b) => String(a[1]).localeCompare(String(b[1]), "ru")); const on = l.filter(([nm]) => checked.has(nm)).length;
-    return `<details class="cppkg" ${q || on ? "open" : ""}><summary><label><input type="checkbox" data-pg="${esc(k)}" ${on === l.length ? "checked" : ""}> <b>${esc(k)}</b></label><span class="m">${on ? `выбрано ${on} из ${l.length}` : l.length + " арт."}</span></summary><div class="cppki">${l.map(([nm, v]) => `<label><input type="checkbox" data-pk="${nm}" data-g="${esc(k)}" ${checked.has(nm) ? "checked" : ""}> ${esc(v)} <span class="m">${nm}</span></label>`).join("")}</div></details>`; }).join("") || `<p class="note">Ничего не найдено.</p>`;
-  $("cp-pick-n").textContent = `Выбрано: ${checked.size}`;
-}
-let CP_PICK = new Set();
-$("cp-pick-open").addEventListener("click", () => { CP_PICK = cpOwnSet(); $("cp-pick").hidden = false; $("cp-pick-st").textContent = ""; $("cp-pick-q").value = ""; renderCompPick(); });
-$("cp-pick-cancel").addEventListener("click", () => { $("cp-pick").hidden = true; });
-$("cp-pick-q").addEventListener("input", renderCompPick);
-$("cp-pick-list").addEventListener("change", e => {
-  const t = e.target;
-  if (t.dataset.pk) { t.checked ? CP_PICK.add(t.dataset.pk) : CP_PICK.delete(t.dataset.pk); }
-  else if (t.dataset.pg != null) { for (const c of $("cp-pick-list").querySelectorAll("input[data-pk]")) if (c.dataset.g === t.dataset.pg) { c.checked = t.checked; t.checked ? CP_PICK.add(c.dataset.pk) : CP_PICK.delete(c.dataset.pk); } }
-  renderCompPick();
-});
-$("cp-pick-save").addEventListener("click", async () => {
-  const was = cpOwnSet(), removed = [...was].filter(n => !CP_PICK.has(n)), st = $("cp-pick-st");
-  if (removed.length && !confirm(`Убрать из слежки ${removed.length} арт.? Их конкуренты тоже перестанут отслеживаться, собранная история сохранится.`)) return;
-  st.textContent = "Сохраняю…"; $("cp-pick-save").disabled = true;
-  try {
-    await api("comp_own_save", { cab: sel.cab, nms: [...CP_PICK] });
-    const C = data.comp = data.comp || { watch: [], meta: [], daily: [] }, now = new Date().toISOString();
-    C.own = (C.own || []).filter(o => o.cabinet_id !== sel.cab).concat([...CP_PICK].map(nm => ({ cabinet_id: sel.cab, nm_id: Number(nm), added_at: now })));
-    const reqHas = new Set((C.req || []).filter(r => r.cabinet_id === sel.cab).map(r => String(r.own_nm)));
-    C.req = (C.req || []).concat([...CP_PICK].filter(n => !reqHas.has(n)).map(nm => ({ cabinet_id: sel.cab, own_nm: Number(nm), requested_at: now, done_at: null })));
-    C.watch = (C.watch || []).filter(w => !(w.cabinet_id === sel.cab && w.own_nm != null && removed.includes(String(w.own_nm))));
-    $("cp-pick").hidden = true; renderComp();
-    $("cp-st").textContent = `Сохранено. Для новых артикулов подбираем похожих конкурентов — появятся ниже после ближайшего обновления (до 6 часов).`;
-  } catch (e) { st.textContent = "Не сохранилось: " + (e.message || e); }
-  finally { $("cp-pick-save").disabled = false; }
-});
-$("cp-mine").addEventListener("click", async e => {
-  const d = e.target.closest("button[data-del]"), r = e.target.closest("button[data-rq]"), C = data.comp || {};
-  if (d) {
-    if (!confirm("Убрать артикул из слежки? Его конкуренты тоже перестанут отслеживаться, собранная история сохранится.")) return;
-    d.disabled = true;
-    try { await api("comp_own_off", { cab: sel.cab, nm: d.dataset.del }); C.own = (C.own || []).filter(o => !(o.cabinet_id === sel.cab && String(o.nm_id) === d.dataset.del)); C.watch = (C.watch || []).filter(w => !(w.cabinet_id === sel.cab && String(w.own_nm) === d.dataset.del)); renderComp(); }
-    catch (err) { d.disabled = false; alert("Не получилось: " + (err.message || err)); }
-  } else if (r) {
-    r.disabled = true;
-    try { await api("comp_request", { cab: sel.cab, own: r.dataset.rq }); C.req = (C.req || []).filter(x => !(x.cabinet_id === sel.cab && String(x.own_nm) === r.dataset.rq)).concat([{ cabinet_id: sel.cab, own_nm: Number(r.dataset.rq), requested_at: new Date().toISOString(), done_at: null }]); renderComp(); }
-    catch (err) { r.disabled = false; alert("Не получилось: " + (err.message || err)); }
-  }
-});
 /* снижение цены до конкурента: фиксация и наблюдение 3 дня */
 function compMatchState(m) {
   const so = compSeries(m.own_nm), sc = compSeries(m.comp_nm), md = String(m.matched_d).slice(0, 10), until = String(m.until).slice(0, 10), today = new Date().toISOString().slice(0, 10);
@@ -2872,41 +2763,8 @@ function renderCompMatch(vc, meta) {
   const nAl = ms.filter(m => { const x = compMatchState(m); return x.active && x.out.some(o => o.k === "down" || o.k === "up" || o.k === "soon"); }).length;
   if (nAl && $("segn-goods-comp")) $("segn-goods-comp").textContent = String((Number($("segn-goods-comp").textContent) || 0) + nAl);
 }
-// артикулы из текста: числа от 6 до 12 цифр, в т.ч. из ссылок /catalog/123/detail
+// артикулы WB из текста: числа от 6 до 12 цифр, в т.ч. из ссылок /catalog/123/detail
 const cpParse = t => [...new Set((String(t).match(/\d{6,12}/g) || []))];
-const cpAddMany = async (list, own, note) => {
-  data.comp = data.comp || { watch: [], meta: [], daily: [] }; let ok = 0;
-  for (const nm of list) {
-    await api("comp_add", { cab: sel.cab, nm, own: own || null, note });
-    data.comp.watch = (data.comp.watch || []).filter(w => !(w.cabinet_id === sel.cab && String(w.comp_nm) === String(nm)));
-    data.comp.watch.push({ cabinet_id: sel.cab, comp_nm: Number(nm), own_nm: own ? Number(own) : null, note, added_at: new Date().toISOString() }); ok++;
-  }
-  return ok;
-};
-const cpShowParsed = () => { const l = cpParse($("cp-nm").value), have = new Set(((data.comp || {}).watch || []).filter(w => w.cabinet_id === sel.cab).map(w => String(w.comp_nm)));
-  $("cp-parsed").innerHTML = l.length ? `<span class="m">Найдено артикулов: ${l.length}</span> ` + l.map(n => `<span class="fbchip${have.has(n) ? " on" : ""}">${n}${have.has(n) ? " · уже следим" : ""}</span>`).join(" ") : "";
-  $("cp-add").textContent = l.length > 1 ? `Следить за ${l.length}` : "Следить"; };
-$("cp-nm").addEventListener("input", cpShowParsed);
-$("cp-add").addEventListener("click", async () => {
-  const list = cpParse($("cp-nm").value), st = $("cp-st"); if (!list.length) { st.textContent = "Впишите артикулы WB (от 6 цифр) или вставьте ссылки на карточки."; return; }
-  st.textContent = `Сохраняю ${list.length}…`; $("cp-add").disabled = true;
-  try { const n = await cpAddMany(list, $("cp-own").value, $("cp-note").value.trim()); $("cp-nm").value = ""; $("cp-note").value = ""; cpShowParsed(); st.textContent = `Добавлено: ${n}. Данные появятся после ближайшего обновления (до 6 часов).`; renderComp(); }
-  catch (e) { st.textContent = "Не сохранилось: " + (e.message || e); renderComp(); }
-  finally { $("cp-add").disabled = false; }
-});
-$("cp-req").addEventListener("click", async () => {
-  const own = $("cp-own").value, st = $("cp-st"); if (!own) { st.textContent = "Сначала выберите свой артикул в поле «Сравнивать с моим»."; return; }
-  try { await api("comp_request", { cab: sel.cab, own }); data.comp.req = ((data.comp.req || []).filter(r => !(r.cabinet_id === sel.cab && String(r.own_nm) === own))).concat([{ cabinet_id: sel.cab, own_nm: Number(own), requested_at: new Date().toISOString(), done_at: null }]); st.textContent = "Запрос принят: похожие появятся ниже после ближайшего обновления (до 6 часов)."; renderComp(); }
-  catch (e) { st.textContent = "Не получилось: " + (e.message || e); }
-});
-$("cp-sugg").addEventListener("click", e => { const b = e.target.closest("button[data-same]"); if (!b) return; for (const c of $("cp-sugg").querySelectorAll(`input[data-own="${b.dataset.same}"]`)) if (c.closest(".cpsgi.same")) c.checked = true; });
-$("cp-sugg").addEventListener("change", e => { if (e.target.matches("input[data-sa]")) for (const c of $("cp-sugg").querySelectorAll(`input[data-own="${e.target.dataset.sa}"]`)) c.checked = e.target.checked; });
-$("cp-sugg").addEventListener("click", async e => {
-  const b = e.target.closest("button[data-go]"); if (!b) return; const own = b.dataset.go;
-  const list = [...$("cp-sugg").querySelectorAll(`input[data-own="${own}"]:checked`)].map(c => c.value); if (!list.length) { $("cp-st").textContent = "Отметьте галочками, за кем следить."; return; }
-  b.disabled = true; b.textContent = "Сохраняю…";
-  try { const n = await cpAddMany(list, own, "похожий"); $("cp-st").textContent = `Добавлено: ${n}.`; renderComp(); } catch (err) { $("cp-st").textContent = "Не сохранилось: " + (err.message || err); b.disabled = false; }
-});
 $("cp-table").addEventListener("click", async e => {
   const mt = e.target.closest("button[data-mt]");
   if (mt) {
@@ -4175,7 +4033,7 @@ function showTab(v, k, quiet) {
   const sec = $("v-" + v);
   for (const p of sec.querySelectorAll(":scope > .ss")) p.hidden = v === "goods" ? !(p.dataset.ss === k || (k !== "comp" && p.dataset.ss === "prices")) : p.dataset.ss !== k;
   for (const b of sec.querySelectorAll(".segtabs button")) b.setAttribute("aria-selected", String(b.dataset.k === k));
-  sel.sub[v] = k; save(); if (v === "goods" && typeof markGroups === "function") markGroups("goods");
+  sel.sub[v] = k; save(); if (v === "goods" && typeof markGroups === "function") markGroups("goods"); if (v === "goods" && k === "comp" && live) cqOpen();
   if (!quiet) { const bar = sec.querySelector(".segtabs"); if (bar && bar.getBoundingClientRect().top < 0) scrollTo({ top: Math.max(0, bar.getBoundingClientRect().top + scrollY - hhPx()), behavior: "smooth" }); }
 }
 function showSub(v, k) {
@@ -4195,6 +4053,171 @@ function spySub() {
   markSub(sec.id.slice(2), cur.dataset.ss);
 }
 const openSubOf = el => {};
+/* ---------- Анализ конкурентов: поиск, подтверждение, список. Правила типа, права и очередь поиска — в базе (comp_*), здесь показ ---------- */
+const COMP_URL = API_URL.replace(/app-api$/, "comp-api");
+async function cqApi(action, args = {}) {
+  let r;
+  if (MODE === "remote") {
+    const q = await fetch(COMP_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) }), j = await q.json().catch(() => ({}));
+    if (!q.ok) throw new Error(j.error || "ошибка " + q.status); r = j.data;
+  } else r = await sqlCall(`select comp_local(${sq(action)}, ${sq(JSON.stringify(args))}::jsonb) as data`);
+  return typeof r === "string" ? JSON.parse(r) : r;
+}
+const CQ = { cab: null, own: null, st: null, err: "", msg: "", busy: false, seq: 0, tab: "cand", f: { q: "", k: "", via: "", sort: "fit" }, sel: new Set(), kind: {}, n: 20, ph: {}, find: null, add: { v: "", note: "", k: "direct" } };
+const CQ_KIND = { direct: "Прямой", indirect: "Косвенный", leader: "Лидер категории" }, CQ_BY = { query: "По запросу", article: "Похожие на артикул", category: "Лидеры категории" };
+const CQ_VIA = { query: "главный запрос", category: "лидеры категории", carousel: "похожие WB", similar: "похожие WB", visual: "визуально похожие" };
+const cqNd = '<span class="m">Нет данных</span>', cqNum = (v, u = "") => v == null || v === "" ? cqNd : fmt(Math.round(N(v))) + u;
+const cqAt = s => s ? new Date(s).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+const cqGood = nm => CQ.st?.goods.find(g => String(g.nm) === String(nm)) || { nm, vc: String(nm) };
+const cqVis = () => !$("v-goods").hidden && (sel.sub || {}).goods === "comp";
+function cqOpen() {
+  if (!live || !sel.cab || !cqVis()) return;
+  if (CQ.cab !== sel.cab) { Object.assign(CQ, { cab: sel.cab, own: null, st: null, err: "", msg: "", tab: "cand", sel: new Set(), kind: {}, n: 20, find: null, add: { v: "", note: "", k: "direct" } }); cqLoad(null); } else if (CQ.busy) return; else if (CQ.ref !== data.comp) cqLoad(CQ.own); else if (CQ.phref !== data.photos) { CQ.phref = data.photos; cqRender(); }
+}
+function cqTake(st) {
+  CQ.st = st; const own = st.own.map(o => String(o.nm)); if (!own.includes(String(CQ.own))) CQ.own = own.length ? own[0] : null;
+  if (!own.length && !CQ.find) CQ.find = cqNewFind(); CQ.sel.clear();
+  const C = data.comp = data.comp || {};   // вкладка «Цены и сигналы» берёт список отсюда
+  C.watch = (C.watch || []).filter(w => w.cabinet_id !== CQ.cab).concat(st.watch.filter(w => w.on).map(w => ({ cabinet_id: CQ.cab, comp_nm: w.nm, own_nm: w.own, note: w.note, added_at: w.at, auto: w.st === "candidate" })));
+}
+async function cqLoad(own) {
+  const seq = ++CQ.seq; CQ.busy = true; CQ.err = ""; cqRender();
+  try { let st = await cqApi("state", { cab: CQ.cab, own }); if (seq !== CQ.seq) return;
+    const want = st.own.some(o => String(o.nm) === String(own)) ? own : st.own[0]?.nm; if (want && String(want) !== String(own)) { st = await cqApi("state", { cab: CQ.cab, own: want }); if (seq !== CQ.seq) return; }
+    CQ.own = want ? String(want) : null; cqTake(st); }
+  catch (e) { if (seq !== CQ.seq) return; CQ.err = String(e.message || e); }
+  CQ.ref = data.comp; CQ.phref = data.photos; if (CQ.st) renderComp(); CQ.busy = false; cqRender();
+}
+async function cqDo(action, args, msg) {
+  if (CQ.busy) return false; const cab = CQ.cab, seq = ++CQ.seq; CQ.busy = true; CQ.err = CQ.msg = ""; cqRender(); let ok = false;
+  try { const st = await cqApi(action, { cab, view: CQ.own, ...args }); if (seq !== CQ.seq) return false; cqTake(st); CQ.msg = typeof msg === "function" ? msg(st.n) : msg || ""; ok = true; }
+  catch (e) { if (seq !== CQ.seq) return false; CQ.err = String(e.message || e); }
+  CQ.busy = false; if (ok) renderComp(); cqRender(); return ok;
+}
+const cqNewFind = () => ({ pick: new Set(), q: "", filt: "", by: new Set(["query", "article"]), pf: "", pt: "", qt: false });
+/* общий вид строки: кандидат из поиска или уже решённый конкурент */
+const cqRows = tab => {
+  const st = CQ.st, own = String(CQ.own), w = st.watch.filter(x => String(x.own) === own), s = st.sugg || [];
+  return tab === "cand" ? [...w.filter(x => x.st === "candidate"), ...s.filter(x => !x.rej)] : tab === "conf" ? w.filter(x => x.st === "confirmed" && x.on) : [...w.filter(x => x.st === "excluded"), ...s.filter(x => x.rej).map(x => ({ ...x, by: x.rejby, at: x.rej }))];
+};
+function cqList() {
+  const f = CQ.f, q = f.q.trim().toLowerCase(), k = x => x.k || x.g?.k || "none";
+  const l = cqRows(CQ.tab).filter(x => (!q || `${x.nm} ${x.name || ""} ${x.brand || ""} ${x.seller || ""}`.toLowerCase().includes(q)) && (!f.k || k(x) === f.k) && (!f.via || (x.via || []).some(v => v === f.via || (f.via === "similar" && v === "carousel"))));
+  const by = { fit: x => ({ direct: 0, leader: 1, indirect: 2, none: 3 })[k(x)] * 1e12 - N(x.p30), p30: x => -N(x.p30), o30: x => -N(x.o30), price: x => x.price == null ? 1e12 : N(x.price), rating: x => -N(x.rating), pos: x => x.pos == null ? 1e9 : x.pos, phd: x => x.phd == null ? 99 : x.phd }[f.sort];
+  return l.sort((a, b) => by(a) - by(b));
+}
+function cqReqTxt(r) {
+  const what = `${CQ_BY[r.k]}${r.k === "query" ? ` «${esc(r.q || "")}»` : r.k === "category" ? ` «${esc(r.q || "")}»` : ""}${r.pf || r.pt ? `, ${r.pf ? "от " + fmt(r.pf) : ""}${r.pt ? " до " + fmt(r.pt) : ""} ₽` : ""}`;
+  if (r.done && r.err) return `<span class="pill late">${what}: не получилось. ${esc(r.err)}</span>`;
+  if (r.done) return `<span class="pill ok">${what}: готово ${cqAt(r.done)}${r.found != null ? `, карточек ${fmt(r.found)}` : ""}</span>`;
+  return `<span class="pill soon">${what}: в очереди с ${cqAt(r.at)}${r.err ? `. Прошлая попытка не удалась: ${esc(r.err)}` : ""}</span>`;
+}
+function cqFindHtml() {
+  const F = CQ.find, st = CQ.st, q = F.filt.trim().toLowerCase(), g = new Map();
+  for (const p of st.goods) { if (q && !`${p.vc} ${p.nm} ${p.s || ""} ${p.t || ""}`.toLowerCase().includes(q)) continue; const k = p.s || "Без категории"; if (!g.has(k)) g.set(k, []); g.get(k).push(p); }
+  const pk = [...F.pick].map(cqGood), one = pk.length === 1 ? pk[0] : null, noq = pk.filter(p => !p.q);
+  return `<div class="card adcard cqro"><div class="adch"><h2 style="margin:0">Новый поиск</h2>${st.own.length ? '<button type="button" class="lnk" data-a="findoff">Закрыть</button>' : ""}</div>
+    <div class="cqs">1. Ваши товары</div>
+    <div class="cppkh"><input class="ppin" id="cq-filt" data-i="filt" value="${esc(F.filt)}" placeholder="Поиск по артикулу или категории" aria-label="Поиск по артикулу или категории"><span class="m">Выбрано: ${F.pick.size}</span></div>
+    <div class="cppkl">${[...g.entries()].sort((a, b) => a[0].localeCompare(b[0], "ru")).map(([k, l]) => { const on = l.filter(p => F.pick.has(String(p.nm))).length; return `<details class="cppkg" data-g="${esc(k)}" ${q || on || g.size === 1 || F.open?.has(k) ? "open" : ""}><summary><b>${esc(k)}</b><span class="m">${on ? `выбрано ${on} из ${l.length}` : l.length + " арт."}</span></summary><div class="cppki">${l.map(p => `<label><input type="checkbox" data-pk="${p.nm}" ${F.pick.has(String(p.nm)) ? "checked" : ""}> ${esc(p.vc || p.nm)} <span class="m">${p.nm}</span></label>`).join("")}</div></details>`; }).join("") || '<p class="note">Ничего не найдено.</p>'}</div>
+    <div class="cqs">2. Где искать</div>
+    <div class="cqby">${[["query", "Первые карточки в выдаче WB по главному запросу"], ["article", "Карточки, которые WB сам показывает рядом с вашей: похожие и визуально похожие"], ["category", "Самые продаваемые карточки ведущих брендов вашей категории"]].map(([k, t]) => `<label><input type="checkbox" data-by="${k}" ${F.by.has(k) ? "checked" : ""}><span><b>${CQ_BY[k]}</b><span class="m">${t}</span></span></label>`).join("")}</div>
+    <div class="ppbar">${F.by.has("query") ? `<label style="flex:1 1 260px">Главный запрос<input data-i="q" maxlength="120" value="${esc(F.qt ? F.q : one ? one.q || "" : "")}" placeholder="${pk.length > 1 ? "пусто: у каждого товара свой запрос" : "например, платье женское праздничное"}"></label>` : ""}
+      <label>Цена от, ₽<input data-i="pf" inputmode="numeric" value="${esc(F.pf)}" style="width:110px" placeholder="любая"></label><label>до, ₽<input data-i="pt" inputmode="numeric" value="${esc(F.pt)}" style="width:110px" placeholder="любая"></label>
+      <button type="button" class="lnk" data-a="seg" ${pk.some(p => N(p.price)) ? "" : "disabled"}>±30 % от моей цены</button></div>
+    ${F.by.has("query") && !F.qt && pk.length && noq.length ? `<p class="note">Нет главного запроса: ${noq.slice(0, 5).map(p => esc(p.vc || p.nm)).join(", ")}${noq.length > 5 ? ` и ещё ${noq.length - 5}` : ""}. Впишите его выше, иначе поиск по запросу для них не запустится.</p>` : ""}
+    <div class="cppkf" style="margin-top:12px"><button type="button" class="save" data-a="search" ${F.pick.size && F.by.size && !CQ.busy ? "" : "disabled"}>Начать поиск</button><span class="note" style="margin:0">Результаты придут с ближайшей загрузкой, раз в сутки около 10 утра по Бишкеку. В прямые конкуренты никто не попадёт, пока вы не подтвердите.</span></div></div>`;
+}
+function cqRowHtml(x) {
+  const id = String(x.nm), cand = CQ.tab === "cand", conf = CQ.tab === "conf", g = x.g || {}, cur = CQ.kind[id] ?? x.k ?? g.k ?? "", ph = CQ.ph[id] || (data.photos || {})[id], ro = !ppCan(), own = cqGood(CQ.own);
+  const via = [...new Set((x.via || []).map(v => CQ_VIA[v]).filter(Boolean))], am = x.am ? Object.entries(x.am) : [], ok = am.filter(([, v]) => v.ok).length;
+  return `<tr><td>${ro ? "" : `<input type="checkbox" data-c="${id}" ${CQ.sel.has(id) ? "checked" : ""} aria-label="Выбрать ${id}">`}</td>
+    <td class="cqn l"><span class="cqc">${ph ? `<img class="cpth" src="${ph}" alt="">` : '<span class="cpth ph0">нет фото</span>'}<span><b>${esc(x.name || "Артикул " + id)}</b><span class="m">${x.brand || x.seller ? `${x.brand ? esc(x.brand) : "бренд: нет данных"} · ${x.seller ? esc(x.seller) : "продавец: нет данных"}` : "Бренд и продавец: нет данных"}</span><span class="m">${x.subj && !/^\d+$/.test(x.subj) ? esc(x.subj) + " · " : ""}<span class="wbn">WB ${id}</span><a class="wbl" href="${wbUrl(id)}" target="_blank" rel="noopener" title="Открыть карточку на сайте WB">${WB_EYE}</a></span>${via.length ? `<span class="m">Найден: ${via.join(", ")}${x.pos ? `, место ${x.pos}${x.ad ? " (реклама)" : ""}` : ""}</span>` : ""}${x.note ? `<span class="m">Заметка: ${esc(x.note)}</span>` : ""}</span></span></td>
+    <td class="cqk l" data-l="Тип">${CQ.tab === "excl" ? (CQ_KIND[x.k || g.k] || "Не определён") : ro ? (CQ_KIND[cur] || "Не определён") : `<select class="ppin" data-k="${id}" aria-label="Тип конкурента"><option value="">Не определён</option>${Object.entries(CQ_KIND).map(([k, l]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${l}</option>`).join("")}</select>`}<span class="m">${x.k ? "" : g.w ? "Предложено: " + esc(g.w) : ""}${am.length && cand && !/характеристик,/.test(g.w || "") ? ` · характеристик совпало ${ok} из ${am.length}` : ""}</span>${!cand && x.by ? `<span class="m">${conf ? "Подтвердил" : "Исключил"}: ${esc(x.by)}, ${cqAt(x.at)}</span>` : ""}</td>
+    <td data-l="Цена, ₽">${x.price == null ? cqNd : `<b>${fmt(Math.round(N(x.price)))}</b>`}${own.price ? `<span class="m">у вас ${fmt(Math.round(own.price))}</span>` : ""}</td>
+    <td data-l="Рейтинг и отзывы">${N(x.rating) ? "★ " + String(x.rating).replace(".", ",") : x.reviews != null && !N(x.reviews) ? '<span class="m">Без оценок</span>' : cqNd}${x.reviews == null ? '<span class="m">отзывы: нет данных</span>' : `<span class="m">${fmt(N(x.reviews))} отз.</span>`}</td>
+    <td data-l="Заказы, 30 дней (оценка)">${cqNum(x.o30)}</td><td style="white-space:nowrap" data-l="Выручка, 30 дней (оценка)">${cqNum(x.p30, "\u00a0₽")}<span class="m">${x.d ? "по " + d2(x.d) + (x.days < 28 ? `, дней: ${x.days}` : "") : x.got ? "получено " + cqAt(x.got) : ""}</span></td>
+    <td class="cqa">${ro ? "" : cand ? `<button type="button" class="save" data-ok="${id}">Подтвердить</button><button type="button" class="lnk" data-no="${id}">Исключить</button>` : conf ? `<button type="button" class="lnk" data-no="${id}">Исключить</button>` : `<button type="button" class="lnk" data-back="${id}">Вернуть</button>`}</td></tr>`;
+}
+function cqBody() {
+  const st = CQ.st, o = st.own.find(x => String(x.nm) === String(CQ.own)); if (!o) return "";
+  const p = cqGood(o.nm), ph = (data.photos || {})[String(o.nm)], l = cqList(), all = cqRows(CQ.tab), page = l.slice(0, CQ.n), f = CQ.f, n = { cand: cqRows("cand").length, conf: cqRows("conf").length, excl: cqRows("excl").length };
+  const opt = (v, t, c) => `<option value="${v}" ${v === c ? "selected" : ""}>${t}</option>`, wait = o.req.some(r => !r.done);
+  const empty = all.length ? "По этим фильтрам ничего нет." : CQ.tab === "cand" ? (wait ? "Поиск в очереди. Карточки появятся после ближайшей загрузки из Wildbox." : o.req.length ? "Все найденные карточки разобраны." : "Поиск по этому товару ещё не запускали.") : CQ.tab === "conf" ? "Пока никого не подтвердили. Откройте «Кандидаты» и отметьте нужных или добавьте по артикулу ниже." : "Исключённых нет.";
+  return `<div class="card adcard"><div class="cqh">${ph ? `<img class="cpth own" src="${ph}" alt="">` : ""}<div><h3>${esc(p.vc || p.nm)}</h3><span class="m">${p.s ? esc(p.s) + " · " : ""}<span class="wbn">WB ${o.nm}</span><a class="wbl" href="${wbUrl(o.nm)}" target="_blank" rel="noopener" title="Открыть на WB">${WB_EYE}</a> · ваша цена ${p.price ? fmt(Math.round(p.price)) + " ₽" : "нет данных"}${p.q ? ` · главный запрос «${esc(p.q)}»` : ""}</span></div>
+      <button type="button" class="lnk cqro" data-a="again">Искать ещё</button><button type="button" class="lnk cqro" data-a="ownoff">Убрать из анализа</button></div>
+    ${o.req.length ? `<div class="cqreq">${o.req.map(cqReqTxt).join("")}</div>` : ""}
+    <div class="pptabs cqsub" role="tablist">${[["cand", "Кандидаты"], ["conf", "Подтверждённые"], ["excl", "Исключённые"]].map(([k, t]) => `<button type="button" role="tab" aria-selected="${CQ.tab === k}" data-t="${k}">${t} · ${n[k]}</button>`).join("")}</div>
+    ${all.length ? `<div class="ppbar"><label style="flex:1 1 200px">Найти<input data-f="q" id="cq-q" value="${esc(f.q)}" placeholder="название, бренд, продавец, артикул"></label><label>Тип<select data-f="k">${opt("", "Все", f.k)}${Object.entries(CQ_KIND).map(([k, t]) => opt(k, t, f.k)).join("")}${opt("none", "Не определён", f.k)}</select></label><label>Найден<select data-f="via">${opt("", "Везде", f.via)}${opt("query", "Главный запрос", f.via)}${opt("similar", "Похожие WB", f.via)}${opt("visual", "Визуально похожие", f.via)}${opt("category", "Лидеры категории", f.via)}</select></label><label>Сначала<select data-f="sort">${opt("fit", "прямые", f.sort)}${opt("p30", "больше выручка", f.sort)}${opt("o30", "больше заказов", f.sort)}${opt("price", "дешевле", f.sort)}${opt("rating", "выше рейтинг", f.sort)}${opt("pos", "выше в выдаче", f.sort)}${opt("phd", "похоже фото", f.sort)}</select></label></div>` : ""}
+    ${l.length && ppCan() ? `<div class="cqbulk"><label class="ppin" style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" data-a="all" ${page.every(x => CQ.sel.has(String(x.nm))) ? "checked" : ""}> Все на экране</label><span class="m">Отмечено: ${CQ.sel.size}</span>${CQ.tab === "cand" ? `<button type="button" class="save" data-a="bok" ${CQ.sel.size ? "" : "disabled"}>Подтвердить</button>` : ""}${CQ.tab !== "excl" ? `<button type="button" class="lnk" data-a="bno" ${CQ.sel.size ? "" : "disabled"}>Исключить</button>` : `<button type="button" class="lnk" data-a="bback" ${CQ.sel.size ? "" : "disabled"}>Вернуть</button>`}</div>` : ""}
+    <div class="scroll"><table class="num cqt"><thead><tr><th></th><th class="l">Карточка</th><th class="l">Тип</th><th>Цена, ₽</th><th>Рейтинг, отзывы</th><th>Заказы, 30 дн.<span class="m">Оценка</span></th><th>Выручка, 30 дн.<span class="m">Оценка</span></th><th></th></tr></thead><tbody>${page.map(cqRowHtml).join("") || `<tr><td colspan="8" class="empty">${empty}</td></tr>`}</tbody></table></div>
+    ${l.length > page.length ? `<p style="text-align:center;margin:12px 0 0"><button type="button" class="lnk" data-a="more">Показать ещё ${Math.min(20, l.length - page.length)} из ${l.length - page.length}</button></p>` : ""}
+    <p class="note" style="margin:12px 0 0">Заказы и выручка чужих карточек: оценка Wildbox, не данные WB. ${CQ.tab === "conf" ? "Цена последняя известная по дням." : "Цена средняя за период поиска."} Ваша цена из кабинета, со скидкой продавца, без СПП. Тип предлагает сайт по категории, цене, фото и характеристикам, решаете вы.</p></div>
+  <div class="card adcard cqro"><div class="adch"><h2 style="margin:0">Добавить конкурента по артикулу</h2></div><div class="cpform"><label class="cpwide">Артикулы WB или ссылки, можно несколько<textarea data-n="v" rows="2" placeholder="123456789 или ссылка на карточку">${esc(CQ.add.v)}</textarea></label><label>Тип<select data-n="k" class="ppin">${Object.entries(CQ_KIND).map(([k, t]) => opt(k, t, CQ.add.k)).join("")}</select></label><label>Заметка<input data-n="note" maxlength="120" value="${esc(CQ.add.note)}" placeholder="чем интересен"></label><button type="button" class="save" data-a="add" ${CQ.busy ? "disabled" : ""}>Добавить</button></div><p class="note" id="cq-parsed" style="margin:8px 0 0">${cqParsed()}</p></div>`;
+}
+const cqParsed = () => { const l = cpParse(CQ.add.v); return l.length ? `Найдено артикулов: ${l.length} (${l.slice(0, 8).join(", ")}${l.length > 8 ? "…" : ""}). Сразу станут подтверждёнными для «${esc(cqGood(CQ.own).vc)}».` : `Конкурент добавится к товару «${esc(cqGood(CQ.own).vc)}» сразу как подтверждённый. Данные по нему придут с ближайшей загрузкой.`; };
+function cqLoose() {   // прежние конкуренты, добавленные без привязки к своему товару
+  const l = CQ.st.watch.filter(w => w.own == null && w.on); if (!l.length) return "";
+  return `<div class="card adcard"><div class="adch"><h2 style="margin:0">Без вашего товара <span class="cnt">${l.length}</span></h2></div><p class="note" style="margin:4px 0 8px">Этих конкурентов добавили раньше, не указав, с каким вашим товаром сравнивать. Выберите товар, и они перейдут в его список.</p>${l.map(w => `<div class="cqh" style="padding:8px 0;border-top:1px solid var(--rule)"><div><b>${esc(w.name || "Артикул " + w.nm)}</b><span class="m">${w.brand ? esc(w.brand) + " · " : ""}<span class="wbn">WB ${w.nm}</span><a class="wbl" href="${wbUrl(w.nm)}" target="_blank" rel="noopener" title="Открыть карточку на сайте WB">${WB_EYE}</a> · ${w.price == null ? "цена: нет данных" : fmt(Math.round(w.price)) + " ₽"}${w.note ? " · " + esc(w.note) : ""}</span></div>${ppCan() ? `<select class="ppin" data-at="${w.id}" aria-label="Сравнивать с товаром"><option value="">сравнивать с…</option>${CQ.st.goods.map(g => `<option value="${g.nm}">${esc(g.vc || g.nm)}</option>`).join("")}</select><button type="button" class="lnk" data-det="${w.id}">Исключить</button>` : ""}</div>`).join("")}</div>`;
+}
+function cqRender() {
+  const el = $("cq"); if (!el) return; const act = document.activeElement, key = act && el.contains(act) && act.matches("input:not([type=checkbox]),textarea") ? ["i", "f", "n"].map(k => act.dataset[k] ? `[data-${k}="${act.dataset[k]}"]` : "").join("") : "", pos = key ? act.selectionStart : 0, sc = el.querySelector(".cppkl")?.scrollTop || 0;
+  const st = CQ.st; $("cp-cnt").textContent = st ? st.watch.filter(w => w.on && w.st === "confirmed").length : "…";
+  const old = st?.feed_ok ? (Date.now() - new Date(st.feed_ok)) / 36e5 : null, fail = st?.feed?.st === "error";
+  $("cp-info").textContent = st ? (st.feed_ok ? `Данные конкурентов из Wildbox. Последняя успешная загрузка ${cqAt(st.feed_ok)}, обновляются раз в сутки.` : "Данные конкурентов из Wildbox. Загрузок для этого кабинета ещё не было.") : "";
+  el.innerHTML = (CQ.err ? `<div class="cqwarn err">Не получилось: ${esc(CQ.err)} ${st ? "" : '<button type="button" class="lnk" data-a="reload">Повторить</button>'}</div>` : "") + (CQ.msg ? `<div class="cqwarn" role="status">${esc(CQ.msg)}</div>` : "") +
+    (!st ? (CQ.busy ? '<div class="card adcard ppempty">Загружаю конкурентов…</div>' : "") :
+      (fail ? `<div class="cqwarn err">Последняя загрузка из Wildbox ${cqAt(st.feed.at)} прошла с ошибкой: ${esc(st.feed.err || "причина не записана")}. Ниже показаны прежние данные.</div>` : old > 36 ? `<div class="cqwarn">Данные не обновлялись больше ${Math.floor(old)} часов, показаны прежние.</div>` : "") +
+      (ppCan() ? "" : '<div class="cqwarn">У вас доступ для просмотра. Чтобы подтверждать конкурентов, попросите руководителя включить право «менять» в «Доступах».</div>') +
+      (CQ.find && ppCan() ? cqFindHtml() : "") +
+      (st.own.length ? `<div class="cqown">${st.own.map(o => `<button type="button" data-own="${o.nm}" aria-pressed="${String(o.nm) === String(CQ.own)}"><b>${esc(cqGood(o.nm).vc || o.nm)}</b><span class="m">подтверждено ${o.conf} · кандидатов ${o.cand}${o.req.some(r => !r.done) ? " · ищем" : ""}</span></button>`).join("")}${CQ.find || !ppCan() ? "" : '<button type="button" data-a="find"><b>+ Новый поиск</b><span class="m">добавить свои товары</span></button>'}</div>` : ppCan() ? "" : '<div class="card adcard ppempty">Для этого кабинета конкурентов ещё не искали.</div>') + cqBody() + cqLoose());
+  el.style.opacity = CQ.busy && st ? ".6" : ""; const L = el.querySelector(".cppkl"); if (L) L.scrollTop = sc;
+  if (key) { const n = el.querySelector(key); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(pos, pos); } catch (e) {} } }
+  if (st && !CQ.busy) cqPhotos();
+}
+let CQ_PH = false;
+async function cqPhotos() {   // миниатюры только для карточек на экране
+  if (CQ_PH || !CQ.own) return; const need = cqList().slice(0, CQ.n).map(x => String(x.nm)).filter(n => !(n in CQ.ph) && !(data.photos || {})[n]).slice(0, 60); if (!need.length) return;
+  CQ_PH = true; const cab = CQ.cab; try { const r = await cqApi("photos", { cab, nms: need }); for (const n of need) CQ.ph[n] = r[n] || ""; } catch (e) { for (const n of need) CQ.ph[n] = ""; } CQ_PH = false; if (cab === CQ.cab) cqRender();
+}
+async function cqDecide(nms, to) {
+  const own = CQ.own; if (!nms.length) return; const T = { confirm: n => `Подтверждено: ${n}. Дальше данные по ним обновляются автоматически.`, exclude: `Исключено: ${nms.length}. Их можно вернуть на вкладке «Исключённые».`, restore: "Возвращено в кандидаты." }[to];
+  if (to !== "confirm") return cqDo("decide", { own, nms, to }, T);
+  const g = new Map(); for (const n of nms) { const k = CQ.kind[n] || ""; if (!g.has(k)) g.set(k, []); g.get(k).push(n); }   // без явного выбора тип ставит база по предложению
+  let sum = 0; for (const [kind, l] of g) if (!await cqDo("decide", { own, nms: l, to, kind }, n => T(sum += n))) return;
+}
+$("cp-tabs").addEventListener("click", e => { const b = e.target.closest("button[data-ct]"); if (!b) return; for (const x of $("cp-tabs").children) x.setAttribute("aria-selected", String(x === b)); $("cq").hidden = b.dataset.ct !== "find"; $("cp-sig").hidden = b.dataset.ct !== "sig"; });
+$("cq").addEventListener("click", async e => {
+  const b = e.target.closest("button, input[data-a]"); if (!b) return; const D = b.dataset, a = D.a, F = CQ.find;
+  if (D.own) { CQ.own = D.own; CQ.sel.clear(); CQ.kind = {}; CQ.n = 20; CQ.msg = ""; return cqLoad(D.own); }
+  if (D.t) { CQ.tab = D.t; CQ.sel.clear(); CQ.n = 20; CQ.msg = ""; return cqRender(); }
+  if (D.ok) return cqDecide([D.ok], "confirm"); if (D.no) return cqDecide([D.no], "exclude"); if (D.back) return cqDecide([D.back], "restore");
+  if (D.det) return cqDo("detach", { id: D.det }, "Исключено.");
+  if (a === "reload") return cqLoad(CQ.own); if (a === "find") { CQ.find = cqNewFind(); return cqRender(); } if (a === "findoff") { CQ.find = null; return cqRender(); }
+  if (a === "again") { CQ.find = cqNewFind(); CQ.find.pick.add(String(CQ.own)); cqRender(); return $("cq").scrollIntoView({ block: "start" }); }
+  if (a === "seg") { const v = [...F.pick].map(n => N(cqGood(n).price)).filter(Boolean); F.pf = String(Math.floor(Math.min(...v) * 0.7 / 10) * 10); F.pt = String(Math.ceil(Math.max(...v) * 1.3 / 10) * 10); return cqRender(); }
+  if (a === "search") { const first = [...F.pick][0], num = v => { const n = Number(String(v).replace(/[^\d]/g, "")); return n || null; };
+    if (await cqDo("search", { nms: [...F.pick], by: [...F.by], q: F.qt ? F.q.trim() : "", pf: num(F.pf), pt: num(F.pt), view: first }, n => `Поисков в очереди: ${n}. Карточки появятся после ближайшей загрузки, около 10 утра по Бишкеку.`)) { CQ.find = null; CQ.own = first; CQ.tab = "cand"; cqRender(); } return; }
+  if (a === "ownoff") { if (confirm("Убрать товар из анализа? Сбор данных по его конкурентам остановится. Собранная история и ваши решения сохранятся.")) await cqDo("own_off", { own: CQ.own, view: null }, "Товар убран из анализа."); if (CQ.own && !CQ.err) cqLoad(CQ.own); return; }
+  if (a === "all") { for (const x of cqList().slice(0, CQ.n)) b.checked ? CQ.sel.add(String(x.nm)) : CQ.sel.delete(String(x.nm)); return cqRender(); }
+  if (a === "bok") return cqDecide([...CQ.sel], "confirm"); if (a === "bno") return cqDecide([...CQ.sel], "exclude"); if (a === "bback") return cqDecide([...CQ.sel], "restore");
+  if (a === "more") { CQ.n += 20; return cqRender(); }
+  if (a === "add") { const nms = cpParse(CQ.add.v); if (!nms.length) { CQ.err = "впишите артикулы WB (от 6 цифр) или ссылки на карточки"; cqRender(); CQ.err = ""; return; }
+    if (await cqDo("add", { own: CQ.own, nms, kind: CQ.add.k, note: CQ.add.note }, n => `Добавлено: ${n}. Данные появятся после ближайшей загрузки.`)) { CQ.add = { v: "", note: "", k: "direct" }; CQ.tab = "conf"; cqRender(); } }
+});
+$("cq").addEventListener("change", e => {
+  const t = e.target, D = t.dataset, F = CQ.find;
+  if (D.pk) { F.open = new Set([...$("cq").querySelectorAll("details[open]")].map(d => d.dataset.g)); t.checked ? F.pick.add(D.pk) : F.pick.delete(D.pk); return cqRender(); } if (D.by) { t.checked ? F.by.add(D.by) : F.by.delete(D.by); return cqRender(); }
+  if (D.c) { t.checked ? CQ.sel.add(D.c) : CQ.sel.delete(D.c); return cqRender(); }
+  if (D.k) { if (CQ.tab === "conf" && t.value) { CQ.kind[D.k] = t.value; return cqDo("decide", { own: CQ.own, nms: [D.k], to: "confirm", kind: t.value }, "Тип сохранён."); } CQ.kind[D.k] = t.value; return; }
+  if (D.at && t.value) return cqDo("attach", { id: D.at, own: t.value, view: t.value }, `Конкурент перенесён к товару «${cqGood(t.value).vc}».`).then(ok => { if (ok) { CQ.own = t.value; CQ.tab = "conf"; cqRender(); } });
+  if (D.f && D.f !== "q") { CQ.f[D.f] = t.value; CQ.n = 20; CQ.sel.clear(); cqRender(); } if (D.n) CQ.add[D.n] = t.value;
+});
+$("cq").addEventListener("input", e => {
+  const t = e.target, D = t.dataset; if (D.i) { CQ.find[D.i] = t.value; if (D.i === "q") CQ.find.qt = !!t.value.trim(); if (D.i === "filt") cqRender(); }
+  if (D.f === "q") { CQ.f.q = t.value; CQ.n = 20; CQ.sel.clear(); cqRender(); } if (D.n) { CQ.add[D.n] = t.value; if (D.n === "v") $("cq-parsed").innerHTML = cqParsed(); }
+});
+
 /* ---------- Модуль «План продаж»: прогноз, управляемый план, финансы, реклама, поставки, план-факт. Расчёты прогноза и права — в базе (plan_*), здесь показ и своды ---------- */
 const PLAN_URL = API_URL.replace(/app-api$/, "plan-api");
 async function ppApi(action, args = {}) {
@@ -5172,7 +5195,7 @@ td .addl{display:block;width:max-content;margin-left:auto}
 .whed input{min-height:32px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;padding:0 8px;width:100%;min-width:120px}
 #wh-edit{margin:6px 0 12px;padding:10px;border-radius:10px;background:var(--soft)}
 .rgsig{display:grid;gap:6px;margin:0 0 10px}.rgsig div{padding:8px 12px;border-radius:10px;background:light-dark(#fff3dc,#3a2c12);color:light-dark(#7a4a00,#ffd08a);font-size:14px}
-.ss[data-ss=comp]>:not(h2):not(.cpsoon),#cp-cnt{display:none!important}.cpsoon{padding:28px 20px;color:var(--mut);font-size:15px}.lkt td{text-align:left;vertical-align:top}.lkt th{text-align:left}.lkt td.nw{white-space:nowrap}.lku a{color:var(--acc2);word-break:break-all;text-decoration:none}.lku a:hover{text-decoration:underline}.lku .m{display:block}.online{display:inline-flex;align-items:center;margin-right:8px}.online .av{width:30px;height:30px;border-radius:50%;background:var(--c,#3aa0d8);color:#fff;font:600 12px/30px Inter,system-ui,sans-serif;text-align:center;border:2px solid var(--panel,#fff);margin-left:-8px;cursor:default;box-shadow:0 1px 3px rgba(0,0,0,.2)}.online .av:first-child{margin-left:0}.online .av.more{background:#888}.rgqs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}#rg-mx tr.rgcat td{background:var(--soft,rgba(127,127,127,.08))}#rg-mx tr.rgcat td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent)}.rgmxh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:28px 0 8px}.rgmxh h3{margin:0;font-size:18px}.rgq{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}.rgq input{min-width:220px}#rg-mx td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent);font-weight:600}#rg-mx td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}#rg-mx th,#rg-mx td{white-space:nowrap}#rg-table tr.sub td{font-size:13px}#rg-table tr.sub .m{display:block;font-size:12px;color:var(--mut)}.snli{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--rule);font-size:14px}.snli:first-of-type{border-top:0}
+.lkt td{text-align:left;vertical-align:top}.lkt th{text-align:left}.lkt td.nw{white-space:nowrap}.lku a{color:var(--acc2);word-break:break-all;text-decoration:none}.lku a:hover{text-decoration:underline}.lku .m{display:block}.online{display:inline-flex;align-items:center;margin-right:8px}.online .av{width:30px;height:30px;border-radius:50%;background:var(--c,#3aa0d8);color:#fff;font:600 12px/30px Inter,system-ui,sans-serif;text-align:center;border:2px solid var(--panel,#fff);margin-left:-8px;cursor:default;box-shadow:0 1px 3px rgba(0,0,0,.2)}.online .av:first-child{margin-left:0}.online .av.more{background:#888}.rgqs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}#rg-mx tr.rgcat td{background:var(--soft,rgba(127,127,127,.08))}#rg-mx tr.rgcat td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent)}.rgmxh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:28px 0 8px}.rgmxh h3{margin:0;font-size:18px}.rgq{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}.rgq input{min-width:220px}#rg-mx td.mxc{background:color-mix(in srgb,#3aa0d8 calc(var(--a) * 70%),transparent);font-weight:600}#rg-mx td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}#rg-mx th,#rg-mx td{white-space:nowrap}#rg-table tr.sub td{font-size:13px}#rg-table tr.sub .m{display:block;font-size:12px;color:var(--mut)}.snli{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--rule);font-size:14px}.snli:first-of-type{border-top:0}
 .snli .pa{display:flex;gap:8px;align-items:center}.snli .pa img,.snli .pa .noimg{width:28px;height:37px;border-radius:5px;object-fit:cover;background:var(--soft)}.snli .t{font-weight:600;display:block}.snli .m{display:block;font-size:12px;color:var(--mut)}
 .snli>div:last-child{text-align:right}.snli .addl{display:block;margin-left:auto;width:max-content}
 /* ===== Design v3: «Парламент» (глубокий сине-зелёный) + золото, крупные карточки, меню для телефона ===== */
@@ -5211,10 +5234,6 @@ h2{letter-spacing:-.02em}
 /* конкуренты */
 .cpform textarea{width:100%;resize:vertical;min-height:46px;padding:10px 12px;border-radius:14px;border:1px solid var(--rule);background:var(--panel);font:inherit;color:inherit}
 .cpwide{grid-column:span 1}.cpchips{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.cpsg{margin-top:12px;padding:12px 14px;border-radius:18px;background:var(--soft)}.cpsgh{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.cpsgh label{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}.cpsgh .save{margin-left:auto}
-.cpsgl{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;margin-top:10px}
-.cpsgi{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:14px;background:var(--panel);border:1px solid var(--rule);cursor:pointer}.cpsgi .m{display:block;font-size:12px}
-.cpsgi:has(input:checked){border-color:var(--teal)}
 .cpform{display:grid;grid-template-columns:1.2fr 1.2fr 1.4fr auto;gap:10px;align-items:end;margin-top:6px}
 .cpform label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}
 @media(max-width:760px){.cpform{grid-template-columns:1fr}}
@@ -5275,8 +5294,6 @@ nav.subnav a[aria-current=page]{color:#0b2a3d;background:#bfe3f8;border-color:#8
   .card,.adcard{padding:18px}
 }
 @media (prefers-reduced-motion:reduce){.drawer,.drawer-bg{transition:none}}
-.cpmg{margin-top:12px}.cpmgh{font-size:12px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}
-.cpmi{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:14px;background:var(--soft);margin-top:6px}.cpmi>div{flex:1;min-width:0}.cpmi .m{display:block;font-size:12px}.cpmi .lnk.neg{color:var(--neg,#c0392b)}
 .cppick{margin-top:12px;padding:14px;border-radius:18px;border:1px solid var(--teal);background:var(--panel)}
 .cppkh{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.cppkh input{flex:1;min-width:200px}
 .cppkl{max-height:420px;overflow:auto;margin:10px 0;display:grid;gap:6px}
@@ -5284,10 +5301,17 @@ nav.subnav a[aria-current=page]{color:#0b2a3d;background:#bfe3f8;border-color:#8
 .cppkg summary label{display:inline-flex;gap:6px;align-items:center}
 .cppki{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 14px;padding:8px 0 4px 24px}.cppki label{display:flex;gap:6px;align-items:center;font-size:14px}.cppki .m{font-size:11px}
 .cppkf{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.cqh{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.cqh>div{flex:1;min-width:200px}.cqh .m{display:block;font-size:13px}.cqh h3{margin:0;font-size:17px}
+.cqown{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.cqown button{border:1px solid var(--rule);background:var(--panel);color:inherit;border-radius:14px;padding:8px 12px;font:inherit;text-align:left;cursor:pointer;min-height:44px}.cqown button b{display:block;font-size:14px}.cqown button .m{font-size:12px}.cqown button[aria-pressed=true]{border-color:var(--teal);background:var(--soft)}
+.cqby{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:6px 0 12px}.cqby label{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--rule);border-radius:14px;cursor:pointer}.cqby label:has(input:checked){border-color:var(--teal);background:var(--soft)}.cqby input{flex:none;margin-top:4px}.cqby .m{display:block;font-size:12px}
+.cqs{margin:16px 0 6px;font-weight:600}.cqwarn{padding:10px 14px;border-radius:14px;margin:10px 0;background:light-dark(#fff3dc,#3a2c12);color:light-dark(#7a4a00,#ffd08a);font-size:14px}.cqwarn.err{background:var(--redbg);color:var(--red)}
+.cqreq{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.cqreq .pill{white-space:normal}
+.cqc{display:flex;gap:10px;align-items:flex-start;text-align:left;white-space:normal}.cqc>span:last-child{min-width:0}.cqt td{vertical-align:top}.cqt td:first-child,.cqt th:first-child{width:30px;min-width:30px;padding-right:0}.cqt td.l,.cqt th.l{text-align:left}.cqt th{white-space:normal}.cqt td .m,.cqt th .m{display:block;font-size:12px;white-space:normal}.cqt .cqn{min-width:260px;max-width:340px}.cqt .cqk{min-width:180px;max-width:230px}.cqt .cqa{white-space:nowrap}.cqt .cqa button{display:block;margin:0 0 6px auto;min-height:32px}.cqt .ppin{min-height:34px;width:100%}
+.cqbulk{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-radius:14px;background:var(--soft);margin:10px 0}.cqbulk .m{margin-right:auto}
+.cqsub{margin:10px 0 0}.ro .cqro{display:none!important}
+@media(max-width:760px){.cqby{grid-template-columns:1fr}.cqt,.cqt tbody{display:block}.cqt thead{display:none}.cqt tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;border:1px solid var(--rule);border-radius:16px;padding:12px;margin:0 0 10px;background:var(--panel)}.cqt tr>td{display:block;border:0!important;padding:0!important;text-align:left!important;position:static!important;background:none!important;white-space:normal!important;min-width:0!important;max-width:none!important;width:auto!important}.cqt td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--mut)}.cqt .cqn,.cqt .cqk,.cqt .cqa,.cqt td.empty{grid-column:1/-1}.cqt tr{position:relative}.cqt tr>td:first-child:not(.empty){position:absolute!important;left:auto!important;right:14px;top:14px}.cqt .cqn{padding-right:34px!important}.cqown{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.cqown button{flex:none}.cqt .cqa{display:flex!important;gap:10px}.cqt .cqa button{margin:0;min-height:40px}}
 .cpmt .cpa{margin-top:10px}.cpmt .cpa>div>div{margin-top:4px}
 .cpth{width:54px;height:72px;object-fit:cover;border-radius:10px;flex:0 0 54px;background:var(--soft)}.cpth.ph0{display:grid;place-items:center;font-size:10px;color:var(--mut);text-align:center}.cpth.own{width:42px;height:56px;flex-basis:42px;outline:2px solid var(--teal)}
-.cpsgi.same{border-color:color-mix(in srgb,var(--green) 60%,var(--rule));background:color-mix(in srgb,var(--greenbg) 50%,var(--panel))}.cpsgi .pill{margin:4px 0 2px;display:inline-block}
-.cpsgt{margin:10px 0 0;font-size:12px}.cpsgr{margin-top:10px}.cpsgr summary{cursor:pointer}
 @media (max-width:760px){
   .segtabs{background:var(--panel)!important;box-shadow:0 6px 18px rgba(0,0,0,.25)}
   /* Остатки: только главное — артикул, на складах, в пути, хватит на */
