@@ -86,7 +86,7 @@ nav a[aria-current=page]{color:var(--ink);border-color:var(--teal)}
       <a href="#supply" data-g="sup">Поставки</a>
       <a href="#appeal" data-g="appeal">Документы</a>
     </nav>
-    <nav class="navx" aria-label="Доступы"><span class="online" id="online" aria-label="Сейчас на сайте"></span><button type="button" id="team-btn" hidden>Доступы</button></nav>
+    <nav class="navx" aria-label="Доступы"><span class="online" id="online" aria-label="Сейчас на сайте"></span><button type="button" id="cabs-btn" hidden>Кабинеты</button><button type="button" id="team-btn" hidden>Доступы</button></nav>
     </div>
     <nav class="subnav" id="subnav" aria-label="Подразделы" hidden>
       <a href="#finance" data-g="fin" data-v="finance">Отчёт</a>
@@ -565,6 +565,14 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <fieldset id="tn-cabs"><legend>Кабинеты</legend></fieldset>
     <div class="tnb"><button type="submit" id="tn-go">Создать приглашение</button><button type="button" id="tn-cancel" class="ghost" hidden>Отмена</button></div><p class="tmsg" id="tn-msg" role="status"></p></form>
 </dialog>
+<dialog class="team" id="cabs-dlg" aria-labelledby="cabs-h"><div class="tdh"><h2 id="cabs-h">Кабинеты WB</h2><button type="button" id="cabs-x" aria-label="Закрыть">✕</button></div>
+  <div id="cabs-list"></div>
+  <form class="tnew" id="cabs-f" autocomplete="off"><h3 id="cf-h">Добавить кабинет</h3>
+    <div class="note" style="margin:0">Токен создаётся в кабинете WB нужного продавца: <a href="https://seller.wildberries.ru/api-integrations" target="_blank" rel="noopener">Интеграции по API</a>. Доступ «Только чтение», разделы: Контент, Аналитика, Цены и скидки, Статистика, Продвижение, Вопросы и отзывы, Поставки, Финансы.</div>
+    <label id="cf-nl">Название<input id="cf-name" maxlength="60" placeholder="Например, ИП Асанов. Пустое поле: имя возьмём из WB"></label>
+    <label>Токен WB<input id="cf-token" required spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" placeholder="Вставьте токен целиком"></label>
+    <div class="tnb"><button type="submit" id="cf-go">Добавить кабинет</button><button type="button" id="cf-cancel" class="ghost" hidden>Отмена</button></div><p class="tmsg" id="cf-msg" role="status"></p></form>
+</dialog>
 <section id="v-links" hidden>
   <h1 class="lead">Ссылки из Telegram</h1>
   <p class="sub">Бот TOPSELL собирает все ссылки из подтверждённых групп в один список. Повторы не попадают, новые ссылки появляются в течение пары минут.</p>
@@ -591,7 +599,7 @@ const PROJECT = "ureaipxdeyocfjckstfb";
 const CAB = "213d7a72-2a06-4470-9fa6-83378d9a99bc";
 // Снимок 8 недель от 18.12.2026 21:50 — показывается, пока страница не получила живые данные из базы
 const W = (a) => ({ cabinet_id: CAB, period_from: a[0], period_to: a[1], revenue: a[2], sales_qty: a[3], deliveries_qty: a[4], buyout_pct: a[5], tax_base: a[6], to_pay: a[7], compensations: a[8], mp_expenses: a[9], commission_acq: a[10], logistics: a[11], logistics_sales: a[12], logistics_cancel: a[13], logistics_returns: a[14], storage: a[15], acceptance: 0, penalties: a[16], deductions: a[17], cogs: a[18], tax: a[19], opex: 0, net_profit: a[20] });
-const SNAPSHOT = {};
+const SNAPSHOT = { at: "—", comp: { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: [], fbk: [], mseason: [], shipwh: [], ordregd: [], ordreg: [], salesnm: [], salesw: [], splan: [], adnm: [], adverts: [], adclusters: [], adlimit: [], addecisions: [], opex: [], stock_at: [], cabinets: [], weeks: [], pulse: [], products: [], sizes: [], signals: [], penalties: [], penrows: [], uprice: [], supplies: [], recon: [], sgoods: [], appeals: [], tglinks: [], photos: {}, ads: [], hourly: [], lost: [], prices: [], dims: [], deductions: [], inwork: [], sorders: [], bcodes: [], bcart: [], blabel: [], adgoods: [] };
 const QUERY = `select app_data() as data`;   // весь набор данных собирает функция app_data() в базе (та же, что отдаёт сайт по коду)
 
 const $ = id => document.getElementById(id);
@@ -3352,7 +3360,7 @@ const setCode = c => { try { c ? localStorage.setItem("sl-code", c) : localStora
 (() => { const u = new URL(location.href), k = u.searchParams.get("k"); if (k) { setCode(k.trim()); u.searchParams.delete("k"); history.replaceState(null, "", u.pathname + (u.search || "") + u.hash); } })();
 // пока вкладка открыта и видна — раз в 2 минуты отмечаемся на сервере («на сайте сейчас» в Доступах)
 async function remote(action, args = {}) {
-  const r = await fetch(API_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) });
+  const r = await fetch(action.startsWith("cabinet_") ? API_URL.replace(/app-api$/, "cabinet-admin") : API_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { setCode(""); showGate(j.error || "Код не подходит"); throw new Error(j.error || "нет доступа"); }
   if (!r.ok) throw new Error(j.error || "ошибка " + r.status);
@@ -3398,6 +3406,9 @@ async function api(action, a) {
     case "comp_match_add": return sqlCall(`select comp_match_add(${sq(a.cab)}::uuid, ${Number(a.own)}, ${Number(a.comp)}) as data`);
     case "compensations": return sqlCall(`select app_compensations(${sq(a.cab)}::uuid, ${sq(a.from)}::date, ${sq(a.to)}::date) as data`);
     case "product_sizes": return sqlCall(`select app_product_sizes(${sq(a.cab)}::uuid, ${sq(a.from)}::date, ${sq(a.to)}::date) as data`);
+    case "cabinet_list": return sqlCall(`select cabinet_admin_list() as data`);
+    case "cabinet_submit": return sqlCall(`select cabinet_submit(${sq(a.kind)}, ${a.cab ? sq(a.cab) + "::uuid" : "null"}, ${sq(a.name || "")}, ${sq(JSON.stringify(a.enc))}::jsonb) as data`);
+    case "cabinet_retry": return sqlCall(`select cabinet_retry(${sq(a.id)}::uuid) as data`);
     case "team_list": return { team: await sqlCall(`select team_list() as data`) };
     case "team_create": return { member: await sqlCall(`select create_team_member(${sq(a.name)}, ${sq(a.role)}, array[${a.cabinets.map(c => sq(c) + "::uuid").join(",")}]::uuid[], ${a.perms ? sq(JSON.stringify(a.perms)) + "::jsonb" : "null"}) as data`) };
     case "team_reset": return { member: await sqlCall(`select reset_team_code(${sq(a.id)}::uuid) as data`) };
@@ -3412,7 +3423,7 @@ function applyRole() {
   const own = isOwner();
   const rl = own ? "руководитель" : (ROLES[(ME.perms || {}).role] || [])[0]?.toLowerCase() || "сотрудник";
   $("who").hidden = MODE !== "remote"; $("who").textContent = ME.name ? `${ME.name} · ${rl}${myPerms().edit ? "" : " · только просмотр"}` : "";
-  $("logout").hidden = MODE !== "remote"; $("team-btn").hidden = !own;
+  $("logout").hidden = MODE !== "remote"; $("team-btn").hidden = !own; $("cabs-btn").hidden = !own;
   document.documentElement.classList.toggle("role-mgr", !own);
   for (const id of ["prc-file", "u-rdef"]) { const el = $(id); if (el) el.disabled = !own; }
   U_RATE.forEach(k => { const el = $("u-" + k); if (el) el.readOnly = !own; });
@@ -3472,6 +3483,58 @@ $("team-f").addEventListener("submit", async e => {
     else { const m = (await api("team_create", { name, role, cabinets: cabs, perms })).member; showInvite(name, m.code); $("tn-name").value = ""; }
     teamCache = (await api("team_list")).team || []; renderTeam();
   } catch (er) { msg.textContent = "Не получилось: " + (er.message || er); }
+});
+/* кабинеты WB: добавить, заменить токен, следить за загрузкой. Токен шифруется в браузере, прочитать его может только сервер */
+let cabsD = null, cabsTok = null, cabsT = 0, cabsWait = new Set();
+const CSRC = [["content", "карточки"], ["orders", "заказы"], ["sales", "продажи"], ["stocks", "остатки"], ["supplies", "поставки"], ["ads", "реклама"], ["finance", "финансовый отчёт"]];
+async function sealToken(token, pub) {
+  const S = globalThis.crypto?.subtle; if (!S || !pub) throw new Error("этот браузер не может безопасно отправить токен, откройте сайт в Chrome или Safari");
+  const b = x => btoa(String.fromCharCode(...new Uint8Array(x))), raw = crypto.getRandomValues(new Uint8Array(32)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const rsa = await S.importKey("jwk", pub, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]), aes = await S.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  return { k: b(await S.encrypt({ name: "RSA-OAEP" }, rsa, raw)), iv: b(iv), d: b(await S.encrypt({ name: "AES-GCM", iv }, aes, new TextEncoder().encode(token))) };
+}
+function setupText(s) {
+  if (s.step === "check") return "Проверяю токен в WB…";
+  if (s.step === "verify") return "Сверяю недельные отчёты с WB…";
+  if (s.step === "loading") { const p = s.progress || {}, left = CSRC.filter(([k]) => !p[k]).map(([, l]) => l); return `Загружаю историю за 8 недель, готово ${CSRC.length - left.length} из ${CSRC.length}.` + (left.length ? ` Осталось: ${left.join(", ")}` : "") + (N(p.rows) ? ` (строк отчёта: ${fmt(p.rows)})` : ""); }
+  return s.kind === "token" ? "Токен заменён" : "Готово";
+}
+function renderCabs() {
+  const D = cabsD, busy = s => !["done", "error"].includes(s.step), dt = v => new Date(v).toLocaleDateString("ru-RU"), last = new Map();
+  for (const s of D.setups || []) if (s.cabinet_id && !last.has(s.cabinet_id)) last.set(s.cabinet_id, s);
+  const line = s => `<small${s.step === "error" ? ' class="cerr"' : ""}>${esc(s.step === "error" ? s.msg : setupText(s))}${s.msg && busy(s) ? ". " + esc(s.msg) : ""}</small>`;
+  const rows = (D.cabinets || []).map(c => { const s = last.get(c.id), exp = c.token_exp ? new Date(c.token_exp) : null, soon = exp && exp - Date.now() < 14 * 864e5;
+    const st = !c.token_ok ? '<span class="pill late">токен не подходит</span><small class="cerr">Сбор остановлен. Замените токен</small>' : c.active ? '<span class="pill ok">работает</span>' + (c.last_sync_at ? `<small>данные от ${new Date(c.last_sync_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</small>` : "") : s && busy(s) ? '<span class="pill wait">загружается</span>' : '<span class="pill late">не включён</span>';
+    return `<tr><td><b>${esc(c.name)}</b><small>${esc([c.seller, c.brand].filter(Boolean).join(" · "))}</small></td><td>${st}${s && (s.step !== "done" || s.kind === "token") ? line(s) : ""}${exp ? `<small${soon ? ' class="cerr"' : ""}>токен до ${dt(exp)}</small>` : ""}</td>
+      <td class="tact">${s && s.step === "error" && s.kind === "add" ? `<button type="button" data-retry="${esc(s.id)}">Повторить</button>` : ""}<button type="button" data-tok="${esc(c.id)}">Заменить токен</button></td></tr>`; });
+  const loose = (D.setups || []).filter(s => !s.cabinet_id && s.kind === "add").map(s => `<tr><td><b>${esc(s.name || "Новый кабинет")}</b></td><td>${busy(s) ? '<span class="pill wait">проверка</span>' : '<span class="pill late">не добавлен</span>'}${line(s)}</td><td></td></tr>`);
+  $("cabs-list").innerHTML = `<div class="scroll"><table class="num tml"><thead><tr><th>Кабинет</th><th>Состояние</th><th></th></tr></thead><tbody>${rows.join("")}${loose.join("")}</tbody></table></div><p class="note">База занята на ${fmt(D.db_mb)} из 500 МБ.${N(D.db_mb) > 420 ? " Новый кабинет не поместится: нужен платный тариф Supabase." : ""}</p>`;
+}
+async function pullCabs() {
+  clearTimeout(cabsT); let d = await api("cabinet_list"); if (typeof d === "string") d = JSON.parse(d); cabsD = d; renderCabs();
+  let ready = false;
+  for (const s of d.setups || []) { if (!["done", "error"].includes(s.step)) cabsWait.add(s.id); else if (cabsWait.delete(s.id) && s.step === "done") { ready = true; $("cf-msg").textContent = s.kind === "token" ? `Токен кабинета «${s.name}» заменён.` : `Кабинет «${s.name}» подключён, отчёты сошлись с WB. Осталось загрузить себестоимость в «Товарах» и открыть кабинет менеджерам в «Доступах».`; } }
+  if (ready) loadLive();
+  if (cabsWait.size && $("cabs-dlg").open) cabsT = setTimeout(() => pullCabs().catch(() => {}), 10000);
+}
+function cabsReset() { cabsTok = null; $("cf-h").textContent = "Добавить кабинет"; $("cf-go").textContent = "Добавить кабинет"; $("cf-nl").hidden = false; $("cf-cancel").hidden = true; $("cf-token").value = ""; $("cf-name").value = ""; }
+$("cabs-btn").addEventListener("click", async () => { $("cabs-dlg").showModal(); $("cf-msg").textContent = ""; cabsReset(); if (!cabsD) $("cabs-list").innerHTML = '<p class="note">Загружаю…</p>'; try { await pullCabs(); } catch (e) { $("cabs-list").innerHTML = `<p class="note">Не удалось загрузить: ${esc(e.message || e)}</p>`; } });
+$("cabs-x").addEventListener("click", () => $("cabs-dlg").close());
+$("cabs-dlg").addEventListener("close", () => { clearTimeout(cabsT); $("cf-token").value = ""; });
+$("cf-cancel").addEventListener("click", cabsReset);
+$("cabs-list").addEventListener("click", async e => {
+  const t = e.target.closest("[data-tok]"), r = e.target.closest("[data-retry]");
+  if (t) { cabsReset(); cabsTok = t.dataset.tok; $("cf-h").textContent = "Новый токен: " + (cabsD.cabinets.find(c => c.id === cabsTok)?.name || ""); $("cf-go").textContent = "Заменить токен"; $("cf-nl").hidden = true; $("cf-cancel").hidden = false; $("cf-msg").textContent = ""; $("cabs-f").scrollIntoView({ behavior: "smooth", block: "nearest" }); $("cf-token").focus(); }
+  if (r) { r.disabled = true; try { await api("cabinet_retry", { id: r.dataset.retry }); await pullCabs(); } catch (er) { $("cf-msg").textContent = "Не получилось: " + (er.message || er); r.disabled = false; } }
+});
+$("cabs-f").addEventListener("submit", async e => {
+  e.preventDefault(); const tok = $("cf-token").value.trim(), msg = $("cf-msg"), go = $("cf-go"); if (!tok) return;
+  if (tok.replace(/^bearer\s+/i, "").split(".").length !== 3) { msg.textContent = "Это не похоже на токен WB. Скопируйте его целиком."; return; }
+  go.disabled = true; msg.textContent = "Отправляю…";
+  try { if (!cabsD?.pub) await pullCabs(); await api("cabinet_submit", { kind: cabsTok ? "token" : "add", cab: cabsTok, name: $("cf-name").value.trim(), enc: await sealToken(tok, cabsD.pub) });
+    const add = !cabsTok; cabsReset(); msg.textContent = add ? "Принято. Загрузка займёт примерно 15–30 минут, окно можно закрыть. Кабинет появится в списке сам, когда отчёты сойдутся с WB." : "Проверяю токен…"; await pullCabs(); }
+  catch (er) { msg.textContent = "Не получилось: " + (er.message || er); }
+  go.disabled = false;
 });
 async function sqlCall(q) { const mcp = await window.claude?.use?.("mcp"); if (!mcp) throw new Error("нет подключения к базе"); return parseRows(await mcp.callTool("Supabase", "execute_sql", { project_id: PROJECT, query: q })); }
 const sq = v => "'" + String(v).replace(/'/g, "''") + "'";
@@ -4016,7 +4079,7 @@ function buildMobileNav() {
   const tb = document.createElement("div"); tb.className = "tabbar"; tb.setAttribute("role", "navigation"); tb.setAttribute("aria-label", "Разделы");
   tb.innerHTML = `<a href="#finance" data-v="finance">${ico("file")}Финансы</a><a href="#goods" data-v="goods" data-sub="stock">${ico("box")}Товары</a><a href="#obzor" data-v="obzor" class="tbc"><span class="o">${ico("home")}</span>Главная</a><a href="#pulse" data-v="pulse">${ico("pulse")}РНП</a><button type="button" id="tb-more" aria-expanded="false" aria-controls="drawer">${ico("menu")}Ещё</button>`;
   const dr = document.createElement("div"); dr.className = "drawer"; dr.id = "drawer"; dr.setAttribute("aria-label", "Все разделы");
-  dr.innerHTML = NAVS.map(x => typeof x === "string" ? `<h3>${x}</h3>` : `<a href="#${x[0]}" data-v="${x[0]}"${x[3] ? ` data-sub="${x[3]}"` : ""}>${ico(x[2])}${x[1]}</a>`).join("") + `<h3>Кабинет</h3><button type="button" id="dr-team">${ico("users")}Доступы</button>`;
+  dr.innerHTML = NAVS.map(x => typeof x === "string" ? `<h3>${x}</h3>` : `<a href="#${x[0]}" data-v="${x[0]}"${x[3] ? ` data-sub="${x[3]}"` : ""}>${ico(x[2])}${x[1]}</a>`).join("") + `<h3>Кабинет</h3><button type="button" id="dr-cabs">${ico("layers")}Кабинеты WB</button><button type="button" id="dr-team">${ico("users")}Доступы</button>`;
   const bg = document.createElement("div"); bg.className = "drawer-bg";
   document.body.append(tb, bg, dr);
   const close = () => { document.body.classList.remove("dopen"); $("tb-more").setAttribute("aria-expanded", "false"); };
@@ -4024,12 +4087,13 @@ function buildMobileNav() {
   bg.addEventListener("click", close); dr.addEventListener("click", e => { if (e.target.closest("a")) close(); });
   addEventListener("keydown", e => { if (e.key === "Escape") close(); });
   $("dr-team").addEventListener("click", () => { close(); $("team-btn").click(); });
-  $("dr-team").hidden = $("team-btn").hidden;
+  $("dr-cabs").addEventListener("click", () => { close(); $("cabs-btn").click(); });
+  $("dr-cabs").hidden = $("dr-team").hidden = $("team-btn").hidden;
 }
 function markMobileNav(v) {
   if (v === "finance" && location.hash === "#unit") v = "unit";
   for (const a of document.querySelectorAll(".tabbar a, .drawer a")) { if (a.dataset.v === v && (!a.dataset.sub || v !== "goods" || a.dataset.sub === goodsSub())) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
-  const t = $("dr-team"); if (t) t.hidden = $("team-btn").hidden;
+  const t = $("dr-team"); if (t) $("dr-cabs").hidden = t.hidden = $("team-btn").hidden;
   document.documentElement.style.setProperty("--hh", (document.querySelector("header")?.offsetHeight || 120) + "px");
 }
 // иконка карточки по названию показателя
@@ -4221,8 +4285,18 @@ async function loadLive() {
 // «Обновить»: сначала подтягиваем текущие цены карточек из WB, затем перечитываем базу
 // высота закреплённой шапки сайта — для прилипающих заголовков таблиц
 (() => { const hd = document.querySelector("header"); const set = () => document.documentElement.style.setProperty("--hh", (getComputedStyle(hd).position === "sticky" ? hd.offsetHeight : 0) + "px"); set(); addEventListener("resize", set); try { new ResizeObserver(set).observe(hd); } catch (e) {} })();
+// сайт менеджеров: если на GitHub уже лежит более новая версия страницы, «Обновить» открывает её
+async function newerSite() {
+  if (!HOSTED) return false;
+  try {
+    const r = await fetch(location.pathname, { method: "HEAD", cache: "no-store" }), at = Date.parse(r.headers.get("last-modified")), cur = Date.parse(document.lastModified);
+    if (!r.ok || !(at - cur > 2000) || sessionStorage.getItem("sl-upd") === String(at)) return false;
+    sessionStorage.setItem("sl-upd", String(at)); location.reload(); return true;
+  } catch (e) { return false; }
+}
 $("reload").addEventListener("click", async () => {
   const btn = $("reload");
+  if (await newerSite()) return;
   if (MODE === "mcp") {
     btn.disabled = true; btn.textContent = "Цены WB…";
     try { const r = await api("price_sync"); if (JSON.stringify(r ?? "").includes("started")) await new Promise(res => setTimeout(res, 8000)); } catch (e) {}
@@ -4603,7 +4677,8 @@ h1.lead{letter-spacing:-.01em}
 .thbtn:hover{border-color:var(--teal)}#theme-ic{display:inline-flex}
 @media(max-width:700px){#theme-tx{display:none}.thbtn{padding:0 11px}}
 .who{font-size:13px;color:var(--mut);margin-left:8px}
-#team-btn,#logout{min-height:34px;padding:0 14px;border:1px solid var(--rule);border-radius:999px;background:var(--panel,var(--bg));color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer;margin-left:6px}
+#cabs-list td{vertical-align:top}#cabs-list a,.tnew .note a{color:var(--teal)}@media(max-width:600px){#cabs-list thead{display:none}#cabs-list tr{display:block;padding:10px 0;border-bottom:1px solid var(--rule)}#cabs-list td{display:block;border:0;padding:3px 12px;text-align:left}#cabs-list td.tact button{margin:4px 6px 0 0}}.cerr,.tml td small.cerr{color:var(--red)}
+#cabs-btn,#team-btn,#logout{min-height:34px;padding:0 14px;border:1px solid var(--rule);border-radius:999px;background:var(--panel,var(--bg));color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer;margin-left:6px}
 .role-mgr .prb .upl{opacity:.45;pointer-events:none}.role-mgr #u-rdef{display:none}
 .gate[hidden]{display:none!important}
 .gate{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg);padding:20px}
