@@ -3,6 +3,7 @@ alter table public.dimension_penalties add column if not exists cnt int, add col
 
 -- Штрафы за заниженные габариты: сколько заказов попало в период занижения, сколько выкуплено, сколько штрафов ещё ждать.
 -- Правило WB, проверенное по финотчётам: штраф приходит в день выкупа за каждый заказ, оформленный (по Москве) в период занижения.
+-- Изредка он приходит и за отказ покупателя после доставки (оферта, п. 13.3.7.1): такие заказы считаются отменёнными, rf — сколько их.
 -- Фактические суммы — из финотчёта (сомы); ожидаемые (ns, ws, we) — тариф штрафа из отчёта замеров, в рублях; сайт переводит их в сомы по курсу fx.
 create index if not exists fin_report_rows_penalty_idx on public.fin_report_rows (cabinet_id) where penalty <> 0;
 
@@ -25,24 +26,24 @@ with w as (
 ), s as (
   select cabinet_id, srid, min((sale_dt at time zone 'Europe/Moscow')::date) sd from sales where not is_return group by 1, 2
 ), j as (
-  select o.*, f.p, case when f.p is not null then 'fined' when s.sd > mm.mx then 'new' when s.sd is not null then 'free' when o.is_cancel then 'canc'
+  select o.*, f.p, case when f.p is not null and s.sd is null and o.is_cancel then 'rf' when f.p is not null then 'fined' when s.sd > mm.mx then 'new' when s.sd is not null then 'free' when o.is_cancel then 'canc'
     when o.od < current_date - 30 then 'lost' else 'wait' end st
   from o join mm on mm.cabinet_id = o.cabinet_id left join s on s.cabinet_id = o.cabinet_id and s.srid = o.srid left join f on f.cabinet_id = o.cabinet_id and f.srid = o.srid
 ), g as (
-  select cabinet_id, nm_id, min(a) a, max(b) b, count(*) ord, count(*) filter (where st in ('fined', 'new', 'free')) buy, count(*) filter (where st in ('canc', 'lost')) canc,
-    count(*) filter (where st = 'fined') fq, round(sum(p), 2) fs, count(*) filter (where st = 'new') nq, coalesce(sum(amt) filter (where st = 'new'), 0) ns,
-    count(*) filter (where st = 'wait') wait, coalesce(sum(amt) filter (where st = 'wait'), 0) ws
+  select cabinet_id, nm_id, min(a) a, max(b) b, count(*) ord, count(*) filter (where st in ('fined', 'new', 'free')) buy, count(*) filter (where st in ('canc', 'lost', 'rf')) canc,
+    count(*) filter (where st in ('fined', 'rf')) fq, round(sum(p), 2) fs, count(*) filter (where st = 'new') nq, coalesce(sum(amt) filter (where st = 'new'), 0) ns,
+    count(*) filter (where st = 'wait') wait, coalesce(sum(amt) filter (where st = 'wait'), 0) ws, count(*) filter (where st = 'rf') rf
   from j group by 1, 2
 )
-select cabinet_id, nm_id, a, b, ord, buy, canc, fq, fs, nq, ns, wait, ws, round(ws * buy / nullif(buy + canc, 0), 2) we from g;
+select cabinet_id, nm_id, a, b, ord, buy, canc, fq, fs, nq, ns, wait, ws, round(ws * (buy + rf) / nullif(buy + canc, 0), 2) we, rf from g;
 
--- Когда габариты в карточке исправили: были меньше последнего замера WB больше чем на 10 %, стали не меньше.
+-- Когда габариты в карточке исправили: замер WB был больше карточки более чем на 10 % (и больше 2 л — оферта, п. 13.3.6), теперь нет.
 alter table public.products add column if not exists dims_fixed_at timestamptz;
 create or replace function public.mark_dims_fixed() returns trigger language plpgsql set search_path = public as $$
 declare v numeric; o numeric := old.dim_length * old.dim_width * old.dim_height / 1000.0; n numeric := new.dim_length * new.dim_width * new.dim_height / 1000.0;
 begin
   select volume into v from wb_measurements where cabinet_id = new.cabinet_id and nm_id = new.nm_id order by dt desc limit 1;
-  if v > 0 and o < v * 0.9 and n >= v * 0.9 then new.dims_fixed_at := now(); end if;
+  if v > 2 and o < v / 1.1 and n >= v / 1.1 then new.dims_fixed_at := now(); end if;
   return new;
 end $$;
 drop trigger if exists products_dims_fixed on public.products;
@@ -63,7 +64,7 @@ select p.cabinet_id, p.nm_id, p.vendor_code, p.title, p.subject, p.dim_length, p
   round(p.dim_length * p.dim_width * p.dim_height / 1000.0, 3) as card_volume, m.dt as measured_at, m.length as m_length, m.width as m_width, m.height as m_height, m.volume as m_volume, m.photo_urls as m_photos,
   case when m.volume is null or p.dim_length is null then null::numeric else round((p.dim_length * p.dim_width * p.dim_height / 1000.0 - m.volume) / nullif(m.volume, 0) * 100, 1) end as diff_pct,
   pf.p as penalty, pen.last_penalty,
-  case when df.nm_id is null and pen.p is null and p.dims_fixed_at is null then null else jsonb_build_object('fx', p.dims_fixed_at::date, 'old', pen.p, 'a', df.a, 'b', df.b, 'ord', df.ord, 'buy', df.buy, 'canc', df.canc, 'fq', df.fq, 'fs', df.fs, 'nq', df.nq, 'ns', df.ns, 'wait', df.wait, 'ws', df.ws, 'we', df.we) end as fines
+  case when df.nm_id is null and pen.p is null and p.dims_fixed_at is null then null else jsonb_build_object('fx', p.dims_fixed_at::date, 'old', pen.p, 'a', df.a, 'b', df.b, 'ord', df.ord, 'buy', df.buy, 'canc', df.canc, 'fq', df.fq, 'fs', df.fs, 'nq', df.nq, 'ns', df.ns, 'wait', df.wait, 'ws', df.ws, 'we', df.we, 'rf', df.rf) end as fines
 from products p
   left join m on m.cabinet_id = p.cabinet_id and m.nm_id = p.nm_id
   left join pen on pen.cabinet_id = p.cabinet_id and pen.nm_id = p.nm_id
