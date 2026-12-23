@@ -2248,7 +2248,7 @@ function reportPages(detail = false) {
   pages.push(`<div>${head()}<h2>${spec.title}</h2><p class="sub2">${esc(brand)} · ${per}${prev ? ` · сравнение с ${dd(prev.period_from)} — ${dd(prev.period_to)}` : ""} · сформирован ${now} по Бишкеку</p>
     <div class="k6 k6c">${[["Выручка", fmt(R) + " сом", ch(R, prev?.revenue)], ["Чистая прибыль", fmt(w.net_profit) + " сом", ch(w.net_profit, prev?.net_profit)], ["К выводу", fmt(w.to_pay) + " сом", ch(w.to_pay, prev?.to_pay)], ["Маржинальность", pf(margin), ch(margin, pm, false, true)], ["Продажи", fmt(w.sales_qty) + " шт.", ch(w.sales_qty, prev?.sales_qty)], ["Выкуп", pf(N(w.buyout_pct)), ch(N(w.buyout_pct), prev ? N(prev.buyout_pct) : null, false, true)]].map(([l, v, c]) => `<div><span>${l}</span><b>${v}</b>${c}</div>`).join("")}</div>
     <div class="wfc">${wf}</div>
-    <div class="chart2"><div class="c2h">${spec.barsCap}</div><div class="c2b" style="height:${Math.max(90, 150 - Math.max(0, fl.length - 9) * 30)}px">${bars}</div></div>${foot()}</div>`);
+    ${foot()}</div>`);
   if (!prods.length) { pages.push(`<div>${head()}<h2 class="h2s">Артикулы</h2><p class="sub2">Данные по артикулам не загрузились из базы. Нажмите «Обновить» на сайте и скачайте отчёт ещё раз.</p>${foot()}</div>`); }
   else {
     const ph = data.photos || {}, P1 = 21, P2 = 22, cap = P1 + P2;
