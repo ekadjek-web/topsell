@@ -3403,7 +3403,7 @@ function renderCabs() {
 async function pullCabs() {
   clearTimeout(cabsT); let d = await api("cabinet_list"); if (typeof d === "string") d = JSON.parse(d); cabsD = d; renderCabs();
   let ready = false;
-  for (const s of d.setups || []) { if (!["done", "error"].includes(s.step)) cabsWait.add(s.id); else if (cabsWait.delete(s.id) && s.step === "done") { ready = true; $("cf-msg").textContent = s.kind === "token" ? `Токен кабинета «${s.name}» заменён.` : `Кабинет «${s.name}» подключён, отчёты сошлись с WB. Осталось загрузить себестоимость в «Товарах» и открыть кабинет менеджерам в «Доступах».`; } }
+  for (const s of d.setups || []) { if (!["done", "error"].includes(s.step)) cabsWait.add(s.id); else if (cabsWait.delete(s.id)) { if (s.step === "error") { $("cf-msg").textContent = (s.kind === "token" ? "Токен не заменён. " : "Кабинет не добавлен. ") + (s.msg || ""); continue; } ready = true; $("cf-msg").textContent = s.kind === "token" ? `Токен кабинета «${s.name}» заменён.` : `Кабинет «${s.name}» подключён, отчёты сошлись с WB. Осталось загрузить себестоимость в «Товарах» и открыть кабинет менеджерам в «Доступах».`; } }
   if (ready) loadLive();
   if (cabsWait.size && $("cabs-dlg").open) cabsT = setTimeout(() => pullCabs().catch(() => {}), 10000);
 }
@@ -3421,8 +3421,8 @@ $("cabs-f").addEventListener("submit", async e => {
   e.preventDefault(); const tok = $("cf-token").value.trim(), msg = $("cf-msg"), go = $("cf-go"); if (!tok) return;
   if (tok.replace(/^bearer\s+/i, "").split(".").length !== 3) { msg.textContent = "Это не похоже на токен WB. Скопируйте его целиком."; return; }
   go.disabled = true; msg.textContent = "Отправляю…";
-  try { if (!cabsD?.pub) await pullCabs(); await api("cabinet_submit", { kind: cabsTok ? "token" : "add", cab: cabsTok, name: $("cf-name").value.trim(), enc: await sealToken(tok, cabsD.pub) });
-    const add = !cabsTok; cabsReset(); msg.textContent = add ? "Принято. Загрузка займёт примерно 15–30 минут, окно можно закрыть. Кабинет появится в списке сам, когда отчёты сойдутся с WB." : "Проверяю токен…"; await pullCabs(); }
+  try { if (!cabsD?.pub) await pullCabs(); const sent = await api("cabinet_submit", { kind: cabsTok ? "token" : "add", cab: cabsTok, name: $("cf-name").value.trim(), enc: await sealToken(tok, cabsD.pub) });
+    if (sent?.id) cabsWait.add(sent.id); const add = !cabsTok; cabsReset(); msg.textContent = add ? "Проверяю токен. Если он подойдёт, загрузка займёт примерно 15–30 минут, окно можно закрыть. Кабинет появится в списке сам, когда отчёты сойдутся с WB." : "Проверяю токен…"; await pullCabs(); }
   catch (er) { msg.textContent = "Не получилось: " + (er.message || er); }
   go.disabled = false;
 });
