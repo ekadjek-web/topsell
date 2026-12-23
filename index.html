@@ -2348,7 +2348,7 @@ async function runPdf(detail) {
     host = document.createElement("div"); host.className = "rp";
     host.innerHTML = `<style>${PDF_CSS}${PDF_CSS2}</style>` + rep.pages.join("");
     document.body.appendChild(host);
-    placeAct(host); const pgs = [...host.children].filter(x => x.tagName === "DIV");
+    await document.fonts.ready; placeAct(host); const pgs = [...host.children].filter(x => x.tagName === "DIV");
     pgs.forEach((p, i) => { const s = p.querySelector(".pg"); if (s) s.textContent = `Стр. ${i + 1} из ${pgs.length}`; });
     await document.fonts.ready;
     const pdf = new window.jspdf.jsPDF({ unit: "pt", format: "a4", compress: true });
@@ -2470,7 +2470,7 @@ async function makePdf(rep, st) {
   await loadJs("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
   const host = document.createElement("div"); host.className = "rp"; host.innerHTML = `<style>${PDF_CSS}${PDF_CSS2}</style>` + rep.pages.join(""); document.body.appendChild(host);
   try {
-    placeAct(host); const pgs = [...host.children].filter(x => x.tagName === "DIV");
+    await document.fonts.ready; placeAct(host); const pgs = [...host.children].filter(x => x.tagName === "DIV");
     pgs.forEach((p, i) => { const s = p.querySelector(".pg"); if (s) s.textContent = `Стр. ${i + 1} из ${pgs.length}`; });
     await document.fonts.ready;
     const pdf = new window.jspdf.jsPDF({ unit: "pt", format: "a4", compress: true });
@@ -3973,15 +3973,38 @@ function actPdfHtml(upto) {
     rows.map(r => `<tr><td><b>${acIsoWeek(r.pf)}</b> (${acDm(r.pf)}–${acDm(r.pt)})</td><td>${r.cd ? d2(r.cd) + "." + String(r.cd).slice(0, 4) : "—"}</td><td>${fmt(r.total)}</td><td class="${bad(r) ? "neg" : ""}">${r.wbt == null ? "—" : fmt(r.wbt)}</td><td class="pay">${r.pay == null ? "" : fmt(r.pay)}</td></tr>`).join("") +
     `<tr class="tot"><td><b>Итого</b></td><td>${rows.length} отч.</td><td>${fmt(t.total)}</td><td>${fmt(t.wbt)}</td><td>${fmt(t.pay)}</td></tr></tbody></table></div>`;
 }
-// если акт не помещается на последней странице — переносим его на отдельную страницу
-function placeAct(host) { for (const c of [".dets", ".acts"]) placeBlock(host, c); }
-function placeBlock(host, cls) {
-  const a = host.querySelector(cls); if (!a) return;
-  const pg = a.parentElement, bottom = a.getBoundingClientRect().bottom - pg.getBoundingClientRect().top;
-  if (bottom <= 1040) return;
-  const np = document.createElement("div"); const ph = pg.querySelector(".ph"), pf = pg.querySelector(".pf");
-  if (ph) np.appendChild(ph.cloneNode(true)); np.appendChild(a); if (pf) np.appendChild(pf.cloneNode(true));
-  pg.after(np);
+// PDF: всё, что не помещается над нижней подписью страницы, переносим на следующую страницу.
+// Таблицы и карточки «Детализации» делим по строкам (шапка таблицы и заголовок карточки повторяются), остальное переносим целиком.
+const PDF_LIMIT = 1040;   // низ области текста: подпись страницы начинается ниже
+function placeAct(host) {
+  for (let pg = host.firstElementChild, guard = 0; pg && guard < 60; pg = pg.nextElementSibling, guard++) {
+    if (pg.tagName !== "DIV") continue;
+    const rest = pdfCut(pg, pg.getBoundingClientRect().top + PDF_LIMIT, true); if (!rest) continue;
+    const np = document.createElement("div"), ph = pg.querySelector(":scope > .ph"), pf = pg.querySelector(":scope > .pf");
+    if (ph) np.appendChild(ph.cloneNode(true)); while (rest.firstChild) np.appendChild(rest.firstChild); if (pf) np.appendChild(pf.cloneNode(true));
+    pg.after(np);
+  }
+}
+const pdfSplittable = el => el.tagName === "TABLE" || el.tagName === "TBODY" || (el.tagName === "DIV" && !!el.querySelector("table") && el.children.length > 1);
+function pdfCut(el, limit, isPage) {
+  const kids = [...el.children].filter(k => k.tagName !== "STYLE" && !(isPage && (k.classList.contains("ph") || k.classList.contains("pf"))));
+  const i = kids.findIndex(k => k.getBoundingClientRect().bottom > limit + 0.5); if (i < 0) return null;
+  const rest = isPage ? document.createElement("div") : el.cloneNode(false);
+  let start = i; const k = kids[i];
+  if (pdfSplittable(k) && k.getBoundingClientRect().top < limit - 40) {
+    const r = pdfCut(k, limit, false);
+    if (r && r.children.length) { rest.appendChild(r); start = i + 1; }
+  }
+  while (start > 0 && /^H[1-4]$/.test(kids[start - 1].tagName)) start--;   // заголовок не оставляем одиноко внизу
+  if (start === 0 && rest.children.length === 0) return null;   // первый же блок больше страницы и не делится — оставляем как есть
+  const moved = kids.slice(start); 
+  for (const m of moved) rest.appendChild(m);
+  if (!isPage && start > 0) {   // в продолжении повторяем шапку таблицы и заголовок карточки
+    const th = kids.find(x => x.tagName === "THEAD"), hd = kids[0] && /^H[1-4]$/.test(kids[0].tagName) ? kids[0] : null;
+    if (th && !moved.includes(th)) rest.insertBefore(th.cloneNode(true), rest.firstChild);
+    if (hd && !moved.includes(hd)) { const h = hd.cloneNode(true); if (!/\(продолжение\)$/.test(h.textContent)) h.textContent += " (продолжение)"; rest.insertBefore(h, rest.firstChild); }
+  }
+  return rest;
 }
 
 
