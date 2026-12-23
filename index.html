@@ -203,15 +203,17 @@ tr.res td{font-weight:700;border-top:2px solid var(--ink)}
       <div>
         <fieldset class="ufs"><legend>Товар</legend><div class="uf6">
           <label>Предмет<input id="u-subj" placeholder="—"></label>
-          <label>Цена до скидки<input id="u-price" inputmode="decimal"></label>
+          <label>Цена до скидки, ₽<input id="u-price" inputmode="decimal"></label>
           <label>Скидка, %<input id="u-disc" inputmode="decimal" value="0"></label>
+          <label>Цена после скидки, ₽<input id="u-pdisc" readonly tabindex="-1" class="uro"></label>
+          <label>СПП, %<input id="u-aspp" inputmode="decimal" placeholder="как в ставках"></label>
+          <label>Цена с СПП, ₽<input id="u-pspp" readonly tabindex="-1" class="uro"></label>
           <label>Себестоимость<input id="u-cost" inputmode="decimal"></label>
           <label>Литры<input id="u-vol" inputmode="decimal"></label>
           <label>Выкуп, %<input id="u-buy" inputmode="decimal" value="30"></label>
           <label>Целевая маржа, %<input id="u-tm" inputmode="decimal" value="20"></label>
-          <label>СПП, %<input id="u-aspp" inputmode="decimal" placeholder="как в ставках"></label>
-          <label>Цена после СПП<input id="u-pspp" readonly tabindex="-1" class="uro"></label>
-        </div></fieldset>
+        </div>
+        <div class="uwb" id="u-wb"><p class="note" id="u-wbnote" style="margin:10px 0 8px"></p><div class="uwbb"><button type="button" class="btn2" id="u-wbadd">Добавить в шаблон WB</button><button type="button" class="pdfbtn" id="u-wbxls">Скачать шаблон WB (Excel)</button><button type="button" class="btn2" id="u-wbclr">Очистить</button></div><div id="u-wblist"></div></div></fieldset>
         <fieldset class="ufs"><legend>Ставки</legend><div class="uf6">
           <label>Комиссия WB, %<input id="u-com" inputmode="decimal"></label>
           <label>Реклама, %<input id="u-ads" inputmode="decimal"></label>
@@ -3556,7 +3558,7 @@ function unitRows() {
     const mv = N(d.m_volume), cv = N(d.card_volume), vol = mv > 0 ? mv : cv, vsrc = mv > 0 ? "замер склада" : cv > 0 ? "карточка" : "нет данных";
     const buy = f.dq > 0 ? Math.min(100, f.sq / f.dq * 100) : 30;
     const sp = sppOf(u.nm_id), x = unitCalc({ price: N(u.price), vol, buy, cost: c.price != null ? N(c.price) : 0, rate: sp ? { spp: N(sp.spp) } : {} });
-    out.push({ nm: u.nm_id, vc: u.vendor_code || c.vendor_code || d.vendor_code || u.nm_id, subj: c.subject || d.subject || "—", price: N(u.price), vol, vsrc, big: mv > 0 && cv > 0 && mv > cv * 1.05,
+    out.push({ nm: u.nm_id, vc: u.vendor_code || c.vendor_code || d.vendor_code || u.nm_id, subj: c.subject || d.subject || "—", price: N(u.price), base: u.base_price != null ? N(u.base_price) : null, disc: u.disc != null ? N(u.disc) : null, vol, vsrc, big: mv > 0 && cv > 0 && mv > cv * 1.05,
       buy, bdef: !(f.dq > 0), spp: sp ? N(sp.spp) : null, sq: f.sq, dq: f.dq, noCost: c.price == null, ...x,
       fact: f.sq > 0 ? { price: f.rev / f.sq, comacq: f.com / f.sq, logist: f.lg / f.sq, stor: f.ow / f.sq, cost: f.cogs / f.sq, ads: f.ads / f.sq, tax: f.tax / f.sq, profit: f.np / f.sq, margin: f.rev ? f.np / f.rev : 0 } : null });
   }
@@ -3596,7 +3598,7 @@ function fillUnitArts() {
 function loadUnitArt() {
   const nm = $("u-art").value; if (!nm) { $("u-aspp").value = ""; return calcUnit(); }
   const r = unitRows().find(x => String(x.nm) === nm); if (!r) return calcUnit();
-  $("u-subj").value = r.subj; $("u-price").value = Math.round(r.price); $("u-disc").value = 0; $("u-cost").value = r.noCost ? "" : Math.round(r.cost);
+  $("u-subj").value = r.subj; $("u-price").value = Math.round(r.base || r.price); $("u-disc").value = r.base ? String(r.disc || 0) : 0; $("u-cost").value = r.noCost ? "" : Math.round(r.cost);
   $("u-vol").value = r.vol ? String(Math.round(r.vol * 100) / 100).replace(".", ",") : ""; $("u-buy").value = String(Math.round(r.buy * 10) / 10).replace(".", ",");
   $("u-aspp").value = r.spp != null ? String(r.spp).replace(".", ",") : "";
   calcUnit();
@@ -3610,15 +3612,62 @@ U_RATE.forEach(k => $("u-" + k).addEventListener("input", () => { if (!isOwner()
 $("u-rdef").addEventListener("click", () => { sel.urate = Object.assign({}, U_DEF); save(); for (const k of U_RATE) $("u-" + k).value = String(U_DEF[k]).replace(".", ","); renderUnitTable(); calcUnit(); });
 $("ut-q").addEventListener("input", renderUnitTable); $("ut-cat").addEventListener("change", renderUnitTable);
 $("ut-reset").addEventListener("click", () => { $("ut-q").value = ""; $("ut-cat").value = ""; renderUnitTable(); });
+// шаблон WB «обновление цен и скидок»: копим изменённые цену до скидки и скидку по артикулам кабинета, скачиваем Excel в формате WB.
+// Сайт цены в WB не меняет — файл загружают в кабинет WB вручную. Цены в рублях, как в WB.
+const WBT_M = "IF(J#=\"\",ROUND(I#*(1-IF(ISBLANK(L#),K#,L#)/100),2),ROUND(J#*(1-IF(ISBLANK(L#),K#,L#)/100),2))", WBT_N = "IF(NOT(AND(J#=\"\",L#=\"\")),IF(OR(AND(L#<>\"\",NOT(ISNUMBER(L#))),IFERROR(MOD(L#,1),1)>0,AND(ISNUMBER(L#),OR(L#<0,L#>95))),\"Введите целое число от 0 до 95\",IF(OR(AND(J#<>\"\",NOT(ISNUMBER(J#))),IFERROR(MOD(J#,1),1)>0,AND(ISNUMBER(J#),OR(J#<50,J#>20000000))),\"Введите целое число от 50 до 20000000\",IF(NOT(ABS(IFERROR(VALUE(LEFT(M#,FIND(\"-\",M#)-1)),M#)*100-(2500+2000000000)/2)<=ABS(2500-2000000000)/2),\"Цена со скидкой должна быть от 25 до 20000000\",IF(AND(IFERROR(VALUE(LEFT(M#,FIND(\"-\",M#)-1)),M#)*150<=@C,IFERROR(VALUE(LEFT(M#,FIND(\"-\",M#)-1)),M#)*200>@C),\"Вы уменьшили цену в несколько раз, товар попадет в карантин цен\",IF(IFERROR(VALUE(LEFT(M#,FIND(\"-\",M#)-1)),M#)*200<=@C,\"Не сохранили изменения, чтобы защитить от ошибки — новые цены меньше текущих более чем в 2 раза. Снижайте их постепенно\",\"\"))))),\"\")";
+const wbtAll = () => { try { return JSON.parse(localStorage.getItem("u-wbtpl") || "{}"); } catch (e) { return {}; } };
+const wbtGet = () => wbtAll()[sel.cab] || {};
+const wbtSet = o => { const a = wbtAll(); if (Object.keys(o).length) a[sel.cab] = o; else delete a[sel.cab]; try { localStorage.setItem("u-wbtpl", JSON.stringify(a)); } catch (e) {} };
+function uWbNote() {
+  const nm = $("u-art").value, r = nm ? unitRows().find(x => String(x.nm) === nm) : null, n = Object.keys(wbtGet()).length;
+  $("u-wbadd").disabled = !r || r.base == null;
+  $("u-wbnote").textContent = !nm ? "Шаблон WB: выберите артикул, поменяйте цену до скидки или скидку и добавьте в шаблон." : !r || r.base == null ? "Цены WB по этому артикулу пока нет — в шаблон его не добавить." : `Сейчас в WB: ${fmt(r.base)} ₽, скидка ${fmt(r.disc || 0)} %, со скидкой ${fmt(r.price)} ₽.`;
+  $("u-wbxls").disabled = !n; $("u-wbclr").disabled = !n; $("u-wbxls").textContent = `Скачать шаблон WB (Excel)${n ? " · " + n + " арт." : ""}`;
+  const t = wbtGet(), rows = unitRows();
+  $("u-wblist").innerHTML = n ? `<table class="num uwbt"><thead><tr><th>Артикул</th><th>Цена до скидки</th><th>Скидка</th><th>Цена со скидкой</th><th></th></tr></thead><tbody>${Object.entries(t).map(([k, v]) => { const r0 = rows.find(x => String(x.nm) === k) || {}; return `<tr><td>${esc(v.vc || k)}</td><td>${r0.base != null && r0.base !== v.p ? fmt(r0.base) + " → <b>" + fmt(v.p) + "</b>" : fmt(v.p)}</td><td>${r0.disc != null && N(r0.disc) !== v.d ? fmt(r0.disc) + " → <b>" + fmt(v.d) + " %</b>" : fmt(v.d) + " %"}</td><td>${fmt(Math.round(v.p * (1 - v.d / 100)))} ₽</td><td><button type="button" class="btn2" data-wbdel="${k}" title="Убрать">×</button></td></tr>`; }).join("")}</tbody></table>` : "";
+}
+$("u-wblist").addEventListener("click", e => { const b = e.target.closest("[data-wbdel]"); if (!b) return; const t = wbtGet(); delete t[b.dataset.wbdel]; wbtSet(t); uWbNote(); });
+$("u-wbclr").addEventListener("click", () => { wbtSet({}); uWbNote(); });
+$("u-wbadd").addEventListener("click", () => {
+  const nm = $("u-art").value, r = unitRows().find(x => String(x.nm) === nm); if (!r || r.base == null) return;
+  const p = uv("u-price"), d = uNum(uv("u-disc"), 0), t = wbtGet(), st = $("u-wbnote");
+  if (!(p >= 50 && p <= 20000000 && Number.isInteger(p))) { st.textContent = "Цена до скидки — целое число от 50 до 20 000 000 ₽."; return; }
+  if (!(d >= 0 && d <= 95 && Number.isInteger(d))) { st.textContent = "Скидка — целое число от 0 до 95 %."; return; }
+  if (p === r.base && d === N(r.disc)) { delete t[nm]; wbtSet(t); uWbNote(); st.textContent = "Цена и скидка такие же, как в WB, — в шаблон не добавлено."; return; }
+  t[nm] = { p, d, vc: r.vc }; wbtSet(t); uWbNote();
+});
+$("u-wbxls").addEventListener("click", async () => {
+  const b = $("u-wbxls"), t0 = b.textContent, t = wbtGet(), keys = Object.keys(t); if (!keys.length || b.disabled) return;
+  b.disabled = true; b.textContent = "Готовлю…";
+  try {
+    await loadJs("https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js");
+    const cab = data.cabinets.find(c => c.id === sel.cab) || {}, rows = unitRows();
+    const bc = new Map(); for (const x of (data.bcodes || []).filter(x => x[0] === sel.cab)) bc.set(String(x[1]), String(x[3]));
+    const stk = new Map(); for (const z of (data.sizes || []).filter(z => z.cabinet_id === sel.cab)) { const o = stk.get(String(z.nm_id)) || { st: 0, pd: 0 }; o.st += N(z.stock); o.pd += N(z.per_day); stk.set(String(z.nm_id), o); }
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Отчет - цены и скидки на товары");
+    ws.columns = [["Бренд", 15.8], ["Категория", 13], ["Артикул WB", 13], ["Артикул продавца", 20], ["Последний баркод", 13], ["Остатки WB", 15.8], ["Остатки продавца", 20], ["Оборачиваемость", 18.3], ["Текущая цена", 13], ["Новая цена, RUB", 13], ["Текущая скидка", 13], ["Новая скидка", 13], ["Цена со скидкой", 20], ["Наличие ошибки", 68.3]].map(([header, width]) => ({ header, width }));
+    ws.getRow(1).eachCell((c, i) => { c.font = { name: "Calibri", size: 11, bold: true }; c.alignment = { wrapText: true }; if (i === 10) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEFDEB" } }; if (i === 12) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCFDEB" } }; });
+    keys.forEach((nm, i) => { const v = t[nm], r = rows.find(x => String(x.nm) === nm) || {}, s = stk.get(nm) || { st: 0, pd: 0 }, n = i + 2, cur = N(r.base), cd = N(r.disc);
+      const row = ws.getRow(n);
+      row.values = [cab.brand || null, r.subj && r.subj !== "—" ? r.subj : null, Number(nm), v.vc || r.vc || "", bc.get(nm) || null, s.st, 0, s.pd > 0 ? Math.round(s.st / s.pd) : null, String(cur), v.p !== cur ? v.p : null, cd, v.d !== cd ? v.d : null,
+        { formula: WBT_M.replace(/#/g, n) }, { formula: WBT_N.replace(/#/g, n).replace(/@C/g, String(Math.round(cur * (1 - cd / 100) * 100))) }];
+    });
+    const now = new Date(), p2 = x => String(x).padStart(2, "0");
+    await dlApi.save({ filename: `Шаблон обновления цен и скидок от ${p2(now.getDate())}.${p2(now.getMonth() + 1)}.${now.getFullYear()} ${p2(now.getHours())}.${p2(now.getMinutes())}.xlsx`, data: await wb.xlsx.writeBuffer() });
+    b.textContent = "Скачано";
+  } catch (e) { b.textContent = "Не получилось: " + (e?.message || e); }
+  setTimeout(() => { b.disabled = false; uWbNote(); }, 2500);
+});
 function calcUnit() {
   const price = uv("u-price"), box = $("u-res");
   const vol = uNum(uv("u-vol"), 0);
   const aspp = uv("u-aspp"), spp = isNaN(aspp) ? N(R().spp) : aspp, sp = sppOf($("u-art").value);
   $("u-aspp").placeholder = `как в ставках: ${String(N(R().spp)).replace(".", ",")}`;
-  if (isNaN(price) || price <= 0) { $("u-pspp").value = ""; box.innerHTML = `<p class="note" style="margin:0">Введите цену до скидки — или выберите артикул.</p>`; return; }
+  uWbNote();
+  if (isNaN(price) || price <= 0) { $("u-pdisc").value = ""; $("u-pspp").value = ""; box.innerHTML = `<p class="note" style="margin:0">Введите цену до скидки — или выберите артикул.</p>`; return; }
   const x = unitCalc({ price, disc: uNum(uv("u-disc"), 0), vol, buy: uNum(uv("u-buy"), 30), cost: uNum(uv("u-cost"), 0), tm: uNum(uv("u-tm"), 0), rate: { spp } });
   const pS = x.P * (1 - spp / 100);
-  $("u-pspp").value = fmt(Math.round(pS));
+  $("u-pspp").value = fmt(Math.round(pS)); $("u-pdisc").value = fmt(Math.round(x.P));
   const P = x.P, mx = Math.max(P, 1);
   const line = (lab, v, cls) => `<div class="ubr ${cls || ""}"><span>${lab}</span><i><b style="width:${Math.min(100, Math.abs(v) / mx * 100)}%"></b></i><span>${cls === "tot" ? "" : cls === "all" ? "" : "−"}${fmt(Math.abs(v))}</span><span>${cls === "all" ? "" : pf(Math.abs(v) / P * 100)}</span></div>`;
   box.innerHTML = `<div class="uk">Прибыль с продажи</div><div class="ubig ${x.profit < 0 ? "neg" : ""}">${fmt(x.profit)}</div>
@@ -5311,6 +5360,7 @@ nav.subnav a[aria-current=page]{color:#0b2a3d;background:#bfe3f8;border-color:#8
 .cqreq{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.cqreq .pill{white-space:normal}
 .cqc{display:flex;gap:10px;align-items:flex-start;text-align:left;white-space:normal}.cqc>span:last-child{min-width:0}.cqt td{vertical-align:top}.cqt td:first-child,.cqt th:first-child{width:30px;min-width:30px;padding-right:0}.cqt td.l,.cqt th.l{text-align:left}.cqt th{white-space:normal}.cqt td .m,.cqt th .m{display:block;font-size:12px;white-space:normal}.cqt .cqn{min-width:260px;max-width:340px}.cqt .cqk{min-width:180px;max-width:230px}.cqt .cqa{white-space:nowrap}.cqt .cqa button{display:block;margin:0 0 6px auto;min-height:32px}.cqt .ppin{min-height:34px;width:100%}
 .cqbulk{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-radius:14px;background:var(--soft);margin:10px 0}.cqbulk .m{margin-right:auto}
+.uwbb{display:flex;flex-wrap:wrap;gap:8px}.uwbt{margin-top:10px;width:100%}.uwbt td,.uwbt th{padding:6px 8px}.uwbt button{padding:2px 10px}
 .cqsub{margin:10px 0 0}.ro .cqro{display:none!important}
 @media(max-width:760px){.cqby{grid-template-columns:1fr}.cqt,.cqt tbody{display:block}.cqt thead{display:none}.cqt tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;border:1px solid var(--rule);border-radius:16px;padding:12px;margin:0 0 10px;background:var(--panel)}.cqt tr>td{display:block;border:0!important;padding:0!important;text-align:left!important;position:static!important;background:none!important;white-space:normal!important;min-width:0!important;max-width:none!important;width:auto!important}.cqt td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--mut)}.cqt .cqn,.cqt .cqk,.cqt .cqa,.cqt td.empty{grid-column:1/-1}.cqt tr{position:relative}.cqt tr>td:first-child:not(.empty){position:absolute!important;left:auto!important;right:14px;top:14px}.cqt .cqn{padding-right:34px!important}.cqown{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.cqown button{flex:none}.cqt .cqa{display:flex!important;gap:10px}.cqt .cqa button{margin:0;min-height:40px}}
 .cpmt .cpa{margin-top:10px}.cpmt .cpa>div>div{margin-top:4px}
