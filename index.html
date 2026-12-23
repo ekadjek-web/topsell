@@ -96,6 +96,7 @@ nav a[aria-current=page]{color:var(--ink);border-color:var(--teal)}
       <a href="#goods" data-g="sales" data-v="goods" data-sub="comp">Анализ конкурентов</a>
       <a href="#ads" id="nav-ads" data-g="sales" data-v="ads">Реклама</a>
       <a href="#goods" data-g="goods" data-v="goods" data-sub="stock">Остатки</a>
+      <a href="#goods" data-g="goods" data-v="goods" data-sub="card">Анализ карточки</a>
       <a href="#goods" data-g="goods" data-v="goods" data-sub="reviews">Отзывы</a>
       <a href="#goods" data-g="goods" data-v="goods" data-sub="control">Ошибки упаковки</a>
       <a href="#appeal" id="nav-appeal" data-g="appeal" data-v="appeal">Обращения</a>
@@ -165,7 +166,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
 tr.grp td{font-weight:700;background:var(--soft)}
 tr.sub td:first-child{padding-left:24px;color:var(--mut)}
 tr.res td{font-weight:700;border-top:2px solid var(--ink)}
-#f-flow[hidden]{display:none!important}#f-table{margin-top:28px}#st-table tr > :nth-child(6),#st-table tr > :nth-child(7),#st-table tr > :nth-child(9){display:none}#st-table td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}.mpc{display:inline-block;min-width:3.6em}.mbar{display:inline-block;width:64px;height:6px;border-radius:3px;background:var(--soft);margin-right:10px;vertical-align:middle;overflow:hidden}.mbar i{display:block;height:100%;background:var(--bar)}.mbar.g i{background:var(--green)}@media(max-width:600px){.mbar{display:none}}
+.mst{display:none}#f-flow[hidden]{display:none!important}#f-table{margin-top:28px}#st-table td .m{display:block;font-size:12px;color:var(--mut);font-weight:400}.mpc{display:inline-block;min-width:3.6em}.mbar{display:inline-block;width:64px;height:6px;border-radius:3px;background:var(--soft);margin-right:10px;vertical-align:middle;overflow:hidden}.mbar i{display:block;height:100%;background:var(--bar)}.mbar.g i{background:var(--green)}@media(max-width:600px){.mbar{display:none}}
 </style>
 <section id="v-finance" hidden>
   <div class="pdfbar"><select id="pdf-per" aria-label="Период отчёта"><option value="week">Неделя</option></select><button type="button" class="pdfbtn" id="pdf-btn" hidden>Скачать отчёт в PDF</button><label class="pdfdet" id="pdf-det" hidden title="Все артикулы с разбивкой по размерам"><input type="checkbox" id="pdf-detc"><span>Детально</span></label><button type="button" class="pdfbtn" id="pdf-full" hidden>Отчёт руководителю (5 стр.)</button><span class="note" id="pdf-st" style="margin:0"></span></div>
@@ -313,9 +314,13 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 <div class="ss" data-ss="stock" data-t="Остатки">
   <h2>Остатки <span class="cnt" id="st-cnt">0</span></h2>
   <p class="note" id="st-info" style="margin:-6px 0 10px"></p>
-  <div class="tools"><label>Поиск<input type="search" id="st-q" placeholder="Артикул или категория"></label></div>
+  <div class="tools"><label>Поиск<input type="search" id="st-q" placeholder="Артикул или категория"></label><label>Статус<select id="st-f"></select></label></div>
   <div class="scroll stick"><table class="num" id="st-table"></table></div>
-  <p class="note">На складах — товар на складах WB, доступный к продаже. В пути — всё, что сейчас едет: заказы к покупателям, возвраты и невыкупы обратно на склад и поставки, ещё не принятые WB (наведите на число — покажет разбивку). Себестоимость — действующая цена из загруженного Excel (меняется в блоке «Себестоимость» выше). Сумма — (на складах + в пути) × себестоимость. Сколько продаётся в день и на сколько хватит — в разделе «Поставки» → «Автоподсорт».</p>
+  <p class="note">Оборачиваемость — на сколько дней хватит остатка и поставок. Темп считается по выкупам за 14 дней; если свежих заказов с учётом доли выкупа больше, берём их. Дефицит — хватит меньше чем на 35 дней (21 на поставку и 14 запаса). Излишек — после квартала продаж и запаса останется больше 30 % товара, это примерно от 150 дней. Правило то же, что в «Плане продаж». На складах — товар на складах WB, доступный к продаже. В пути — всё, что сейчас едет: заказы к покупателям, возвраты и невыкупы обратно на склад и поставки, ещё не принятые WB (наведите на число — покажет разбивку). Себестоимость — действующая цена из загруженного Excel (меняется в блоке «Себестоимость» выше). Сумма — (на складах + в пути) × себестоимость. Сколько продаётся в день и на сколько хватит — в разделе «Поставки» → «Автоподсорт».</p>
+</div>
+<div class="ss" data-ss="card" data-t="Анализ карточки">
+  <h2>Анализ карточки</h2>
+  <div id="ca-body"></div>
 </div>
 <div class="ss" data-ss="reviews" data-t="Отзывы">
   <h2>Отзывы <span class="cnt" id="fb-cnt">0</span></h2>
@@ -830,29 +835,221 @@ function renderStock() {
   const upr = new Map((data.uprice || []).filter(x => x.cabinet_id === cab).map(x => [String(x.nm_id), N(x.price)]));
   const rows = [...by.values()].filter(r => r.st + r.to + r.fr + r.tr > 0).map(r => { const c = cost.get(String(r.nm)), pr = upr.get(String(r.nm)) || null, sp = sppOf(r.nm), spv = sp ? N(sp.spp_now ?? sp.spp) : null; return { ...r, pr, spv, prs: pr && spv != null ? Math.round(pr * (1 - spv / 100)) : null, subj: subjOf.get(String(r.nm)) || "Без категории", c: c ? N(c.price) : null, d: c?.valid_from || null, sum: c ? (r.st + r.to + r.fr + r.tr) * N(c.price) : null }; })
     .sort((a, b) => b.st - a.st || String(a.vc).localeCompare(String(b.vc), "ru"));
-  const list = rows.filter(r => !q || String(r.vc).toLowerCase().includes(q) || String(r.nm).includes(q) || r.subj.toLowerCase().includes(q));
+  const F = stkFacts(), fst = $("st-f").value, stN = l => l.reduce((t, r) => { const s = F.get(String(r.nm))?.state; if (s) t[s]++; return t; }, { over: 0, def: 0, ok: 0 }), nn = stN(rows);
+  $("st-f").innerHTML = [["", "Все", rows.length], ["over", "Излишек", nn.over], ["def", "Дефицит", nn.def], ["ok", "В норме", nn.ok]].map(([k, t, n]) => `<option value="${k}"${k === fst ? " selected" : ""}>${t} (${n})</option>`).join("");
+  const list = rows.filter(r => !fst || F.get(String(r.nm))?.state === fst).filter(r => !q || String(r.vc).toLowerCase().includes(q) || String(r.nm).includes(q) || r.subj.toLowerCase().includes(q));
   const at = (data.stock_at || []).find(x => x.cabinet_id === cab)?.at;
   const fdt = v => { const d = new Date(v); return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`; };
   const ftm = v => { const d = new Date(v); return `${fdt(v)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   $("st-cnt").textContent = rows.length;
-  $("st-info").textContent = (at ? `Остатки по данным WB на ${ftm(at)}. ` : "") + "Нажмите на категорию, чтобы открыть её артикулы, на артикул — размеры.";
+  $("st-info").textContent = (at ? `Остатки по данным WB на ${ftm(at)}. ` : "") + "Нажмите на категорию, чтобы открыть её артикулы, на артикул — размеры, на статус — анализ карточки.";
   const sumT = l => l.reduce((t, r) => ({ st: t.st + r.st, tr: t.tr + r.to + r.fr + r.tr, pd: t.pd + r.pd, sum: t.sum + (r.sum || 0), noc: t.noc + (r.c == null ? 1 : 0) }), { st: 0, tr: 0, pd: 0, sum: 0, noc: 0 });
-  const T = sumT(list), cover = (st, tr, pd) => pd > 0 ? Math.round((st + tr) / pd) : null;
+  const T = sumT(list);
   const cats = new Map(); for (const r of list) { const g = cats.get(r.subj) || []; g.push(r); cats.set(r.subj, g); }
   const catList = [...cats.entries()].map(([s, l]) => ({ s, l, t: sumT(l) })).sort((a, b) => b.t.sum - a.t.sum || b.t.st - a.t.st);
-  const art = r => { const op = stOpen.has(String(r.nm)), cv = cover(r.st, r.to + r.fr + r.tr, r.pd);
-    return `<tr class="clk stk" data-nm="${r.nm}" tabindex="0" aria-expanded="${op}" title="Показать по размерам"><td style="text-align:left;padding-left:28px"><div class="pa">${(data.photos || {})[r.nm] ? `<img src="${data.photos[r.nm]}" alt="" loading="lazy">` : '<span class="noimg"></span>'}<div><b>${esc(r.vc)}</b> <span class="chev">${op ? "▾" : "▸"}</span><span class="m">${r.sz.length} разм. · WB ${esc(r.nm)}</span></div></div></td><td><b>${fmt(r.st)}</b></td><td title="к клиентам ${fmt(r.to)} · от клиентов ${fmt(r.fr)} · в поставках ${fmt(r.tr)}">${fmt(r.to + r.fr + r.tr)}</td>` +
-      `<td>${r.pr ? fmt(r.pr) : "—"}</td><td>${r.prs ? fmt(r.prs) + `<span class="m">СПП ${fmt(r.spv)} %</span>` : "—"}</td><td>${r.pd ? fmt(Math.round(r.pd * 10) / 10) : "—"}</td><td class="${cv != null && cv < 14 ? "neg" : ""}">${cv != null ? cv + " дн." : "—"}</td><td>${r.c != null ? fmt(r.c) : `<span class="m warn">нет</span>`}</td><td>${r.d ? fdt(r.d) : "—"}</td><td>${r.sum != null ? fmt(r.sum) : "—"}</td></tr>` +
-      (op ? r.sz.slice().sort((a, b) => String(a.t).localeCompare(String(b.t), "ru", { numeric: true })).map(z => { const zc = cover(z.st, z.tr, z.pd); return `<tr class="sub"><td style="text-align:left;padding-left:90px">Размер ${esc(z.t || "—")}</td><td>${fmt(z.st)}</td><td>${fmt(z.tr)}</td><td></td><td></td><td>${z.pd ? fmt(Math.round(z.pd * 10) / 10) : "—"}</td><td class="${zc != null && zc < 14 ? "neg" : ""}">${zc != null ? zc + " дн." : "—"}</td><td></td><td></td><td>${r.c != null ? fmt((z.st + z.tr) * r.c) : "—"}</td></tr>`; }).join("") : ""); };
-  $("st-table").innerHTML = `<thead><tr><th>Категория · артикул</th><th>На складах</th><th>В пути</th><th title="Текущая цена продавца со скидкой">Цена</th><th title="Цена для покупателя после скидки WB (СПП)">Цена с СПП</th><th>Продаётся в день</th><th>Хватит на</th><th>Себест., сом</th><th>Дата себест.</th><th>Сумма по себест.</th></tr></thead><tbody>` +
-    (list.length ? catList.map(({ s, l, t }) => { const op = !!q || stCatOpen.has(s), cv = cover(t.st, t.tr, t.pd);
-      return `<tr class="clk stcat" data-cat="${esc(s)}" tabindex="0" aria-expanded="${op}" title="Показать артикулы категории"><td style="text-align:left"><b>${esc(s)}</b> <span class="chev">${op ? "▾" : "▸"}</span><span class="m">${l.length} арт.${t.noc ? ` · без себест.: ${t.noc}` : ""} · ${T.sum ? Math.round(t.sum / T.sum * 100) : 0} % денег в остатках</span></td><td><b>${fmt(t.st)}</b></td><td>${fmt(t.tr)}</td><td></td><td></td><td>${t.pd ? fmt(Math.round(t.pd)) : "—"}</td><td class="${cv != null && cv < 14 ? "neg" : ""}">${cv != null ? cv + " дн." : "—"}</td><td></td><td></td><td><b>${fmt(t.sum)}</b></td></tr>` + (op ? l.map(art).join("") : ""); }).join("") +
-      `<tr class="res"><td style="text-align:left"><b>Итого</b></td><td><b>${fmt(T.st)}</b></td><td><b>${fmt(T.tr)}</b></td><td></td><td></td><td><b>${T.pd ? fmt(Math.round(T.pd)) : "—"}</b></td><td><b>${cover(T.st, T.tr, T.pd) != null ? cover(T.st, T.tr, T.pd) + " дн." : "—"}</b></td><td></td><td></td><td><b>${fmt(T.sum)}</b></td></tr>`
-      : `<tr><td colspan="10" class="empty">Нет остатков${q ? " по этому поиску" : ""}.</td></tr>`) + "</tbody>";
+  const turnT = x => !x ? "—" : x.pd > 0 ? `${fmt(x.turn)} дн.<span class="m">${ppX(x.pd, 1)} шт. в день</span>` : x.st > 0 ? `<span class="m">нет продаж</span>` : "—";
+  const turnC = l => { let h = 0, pd = 0; for (const r of l) { const f = F.get(String(r.nm)); if (f) { h += f.have; pd += f.pd; } } return pd > 0 ? fmt(Math.round(h / pd)) + " дн." : "—"; };
+  const cntC = l => { const n = stN(l); return (n.over ? `<span class="m pp-warn">▲ излишек: ${n.over}</span>` : "") + (n.def ? `<span class="m pp-bad">▼ дефицит: ${n.def}</span>` : "") + (n.ok ? `<span class="m pp-ok">● в норме: ${n.ok}</span>` : ""); };
+  const art = r => { const op = stOpen.has(String(r.nm)), f = F.get(String(r.nm));
+    return `<tr class="clk stk" data-nm="${r.nm}" tabindex="0" aria-expanded="${op}" title="Показать по размерам"><td style="text-align:left;padding-left:28px"><div class="pa">${(data.photos || {})[r.nm] ? `<img src="${data.photos[r.nm]}" alt="" loading="lazy">` : '<span class="noimg"></span>'}<div><b>${esc(r.vc)}</b> <span class="chev">${op ? "▾" : "▸"}</span><span class="m">${r.sz.length} разм. · WB ${esc(r.nm)}</span></div></div></td><td><b>${fmt(r.st)}</b></td><td title="к клиентам ${fmt(r.to)} · от клиентов ${fmt(r.fr)} · в поставках ${fmt(r.tr)}">${fmt(r.to + r.fr + r.tr)}</td><td>${turnT(f)}<span class="mst">${stkPill(f?.state, r.nm)}</span></td><td>${stkPill(f?.state, r.nm)}</td>` +
+      `<td>${r.pr ? fmt(r.pr) : "—"}</td><td>${r.prs ? fmt(r.prs) + `<span class="m">СПП ${fmt(r.spv)} %</span>` : "—"}</td><td>${r.c != null ? fmt(r.c) : `<span class="m warn">нет</span>`}</td><td>${r.sum != null ? fmt(r.sum) : "—"}</td></tr>` +
+      (op ? r.sz.slice().sort((a, b) => String(a.t).localeCompare(String(b.t), "ru", { numeric: true })).map(z => { const zf = f?.sz.find(x => x.t === z.t); return `<tr class="sub"><td style="text-align:left;padding-left:90px">Размер ${esc(z.t || "—")}</td><td>${fmt(z.st)}</td><td>${fmt(z.tr)}</td><td>${turnT(zf)}<span class="mst">${stkPill(zf?.state)}</span></td><td>${stkPill(zf?.state)}</td><td></td><td></td><td></td><td>${r.c != null ? fmt((z.st + z.tr) * r.c) : "—"}</td></tr>`; }).join("") : ""); };
+  $("st-table").innerHTML = `<thead><tr><th>Категория · артикул</th><th>На складах</th><th>В пути</th><th title="На сколько дней хватит остатка и поставок при нынешних продажах">Оборачи&shy;ваемость</th><th title="Нажмите на статус, чтобы открыть анализ карточки">Статус</th><th title="Текущая цена продавца со скидкой">Цена</th><th title="Цена для покупателя после скидки WB (СПП)">Цена с СПП</th><th>Себест., сом</th><th>Сумма по себест.</th></tr></thead><tbody>` +
+    (list.length ? catList.map(({ s, l, t }) => { const op = !!q || stCatOpen.has(s);
+      return `<tr class="clk stcat" data-cat="${esc(s)}" tabindex="0" aria-expanded="${op}" title="Показать артикулы категории"><td style="text-align:left"><b>${esc(s)}</b> <span class="chev">${op ? "▾" : "▸"}</span><span class="m">${l.length} арт.${t.noc ? ` · без себест.: ${t.noc}` : ""} · ${T.sum ? Math.round(t.sum / T.sum * 100) : 0} % денег в остатках</span></td><td><b>${fmt(t.st)}</b></td><td>${fmt(t.tr)}</td><td>${turnC(l)}<span class="mst">${cntC(l)}</span></td><td>${cntC(l)}</td><td></td><td></td><td></td><td><b>${fmt(t.sum)}</b></td></tr>` + (op ? l.map(art).join("") : ""); }).join("") +
+      `<tr class="res"><td style="text-align:left"><b>Итого</b></td><td><b>${fmt(T.st)}</b></td><td><b>${fmt(T.tr)}</b></td><td><b>${turnC(list)}</b></td><td></td><td></td><td></td><td></td><td><b>${fmt(T.sum)}</b></td></tr>`
+      : `<tr><td colspan="9" class="empty">Нет остатков${q || fst ? " по этому отбору" : ""}.</td></tr>`) + "</tbody>";
   const bind = (sel_, f) => { for (const tr of $("st-table").querySelectorAll(sel_)) { tr.onclick = () => f(tr); tr.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); f(tr); } }; } };
   bind("tr.stk", tr => { const k = tr.dataset.nm; stOpen.has(k) ? stOpen.delete(k) : stOpen.add(k); renderStock(); });
   bind("tr.stcat", tr => { const k = tr.dataset.cat; stCatOpen.has(k) ? stCatOpen.delete(k) : stCatOpen.add(k); renderStock(); });
 }
+
+/* ---------- Оборачиваемость и статус остатка ----------
+   Правило то же, что во вкладке «Остатки» «Плана продаж» (21 день на поставку + 14 дней запаса, горизонт — квартал, излишек больше 30 % остатка),
+   только темп берём фактический, а не плановый: так статус есть у каждой карточки, даже без плана. */
+const STK = { L: 21, S: 14, H: 90, K: 0.3 };
+const stkState = (have, pd, st) => have <= 0 ? (pd > 0 ? "def" : null) : pd <= 0 ? (st > 0 ? "over" : null) : have / pd <= STK.L + STK.S ? "def" : have - pd * (STK.H + STK.S) > STK.K * have ? "over" : "ok";
+const STK_T = { def: ["▼", "дефицит", "pp-bad"], ok: ["●", "в норме", "pp-ok"], over: ["▲", "излишек", "pp-warn"] };
+const stkTurn = x => x.pd > 0 ? Math.round(Math.max(0, x.have) / x.pd) : null;
+const stkPill = (s, nm) => !s ? "—" : nm ? `<button type="button" class="stx ${STK_T[s][2]}" data-card="${esc(nm)}" title="Открыть анализ карточки">${STK_T[s][0]} ${STK_T[s][1]}</button>` : `<span class="${STK_T[s][2]}">${STK_T[s][0]} ${STK_T[s][1]}</span>`;
+let stkMemo = {};
+function stkFacts() {
+  if (stkMemo.d === data && stkMemo.cab === sel.cab) return stkMemo.m;
+  const cab = sel.cab, m = new Map(), mine = l => (l || []).filter(x => x.cabinet_id === cab);
+  // заказы за 14 полных дней и доля выкупа за 8 недель: у новинок выкупы ещё не дошли, и по одним выкупам товар казался бы излишком
+  const od = mine(data.ordregd), use = new Set([...new Set(od.map(x => x.d))].sort().slice(-15, -1)), o14 = new Map();
+  for (const r of od) if (use.has(r.d)) o14.set(String(r.nm), (o14.get(String(r.nm)) || 0) + N(r.n));
+  const pr = mine(data.products), wk = new Set([...new Set(pr.map(p => String(p.period_from).slice(0, 10)))].sort().slice(-8)), bo = new Map(); let Q = 0, D = 0;
+  for (const p of pr) if (wk.has(String(p.period_from).slice(0, 10))) { const k = String(p.nm_id), b = bo.get(k) || [0, 0]; b[0] += N(p.sq); b[1] += N(p.dq); bo.set(k, b); Q += N(p.sq); D += N(p.dq); }
+  for (const z of mine(data.sizes)) {
+    const k = String(z.nm_id), o = m.get(k) || { nm: k, vc: z.vendor_code || k, title: z.title || "", st: 0, tr: 0, have: 0, s14: 0, o30: 0, sz: [] };
+    o.st += N(z.stock); o.tr += N(z.in_transit); o.s14 += N(z.sold_14d); o.o30 += N(z.orders_30d);
+    o.sz.push({ t: z.tech_size, st: N(z.stock), tr: N(z.in_transit), have: N(z.stock) + N(z.in_transit), s14: N(z.sold_14d), o30: N(z.orders_30d) }); m.set(k, o);
+  }
+  for (const o of m.values()) {
+    const b = bo.get(o.nm), rate = b && b[1] >= 20 ? b[0] / b[1] : D ? Q / D : 0; o.bo = Math.max(0, Math.min(1, rate)); o.o14 = o14.get(o.nm) || 0;
+    o.have = o.st + o.tr; o.pd = Math.max(0, o.s14 / 14, o.o14 / 14 * o.bo); o.turn = stkTurn(o); o.state = stkState(o.have, o.pd, o.st);
+    for (const z of o.sz) { z.pd = o.o30 ? o.pd * z.o30 / o.o30 : Math.max(0, z.s14 / 14); z.turn = stkTurn(z); z.state = stkState(z.have, z.pd, z.st); }
+  }
+  stkMemo = { d: data, cab, m }; return m;
+}
+
+/* ---------- Анализ карточки: где и почему упали заказы ---------- */
+const CA = { cab: null, nm: null, len: 14, base: "auto", list: null, listErr: null, d: {}, err: {}, busy: {}, f: "over" };
+const caApi = async (action, a) => { const r = await api(action, a); let x = MODE === "remote" ? r.data : r; if (typeof x === "string") x = JSON.parse(x); return x; };
+const caErr = e => /app_card_|card_remote|does not exist|42883|Failed to fetch/i.test(String(e?.message || e)) ? "Анализ ещё не включён: ждём, когда к базе подключат воронку карточек WB." : String(e?.message || e);
+function openCard(nm) { CA.nm = nm ? String(nm) : null; sel.sub.goods = "card"; save(); if (location.hash !== "#goods") location.hash = "goods"; else { showTab("goods", "card"); markGroups("goods"); if (typeof markMobileNav === "function") markMobileNav("goods"); } renderCard(); scrollTo({ top: 0, behavior: "instant" }); }
+document.addEventListener("click", e => { const b = e.target.closest("[data-card]"); if (!b) return; e.preventDefault(); e.stopPropagation(); openCard(b.dataset.card); }, true);
+
+const caAdd = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+// сводка карточки за период [a…b]
+function caSum(D, a, b) {
+  const inn = r => r[0] >= a && r[0] <= b, S = (l, i) => l.reduce((t, r) => t + N(r[i]), 0), wavg = (l, v, w) => { const x = l.filter(r => r[v] != null && N(r[w]) > 0), q = S(x, w); return q ? x.reduce((t, r) => t + N(r[v]) * N(r[w]), 0) / q : null; };
+  const fn = D.fn.filter(inn), pr = D.pr.filter(inn), ad = D.ad.filter(inn), pos = D.pos.filter(inn), fb = D.fb.filter(inn), sl = D.sl.filter(inn), cat = D.cat.filter(inn);
+  const x = { a, b, opens: S(fn, 1), carts: S(fn, 2), orders: S(fn, 3), wish: S(fn, 6), ready: wavg(fn, 7, 1), loc: wavg(fn, 8, 3), price: wavg(pr, 2, 1), paid: wavg(pr, 3, 1), spp: wavg(pr, 4, 1),
+    views: S(ad, 1), clicks: S(ad, 2), adOrd: S(ad, 4), spend: S(ad, 5), pos: wavg(pos, 2, 1), posV: S(pos, 1), fbN: S(fb, 1), fbNeg: S(fb, 3), sales: S(sl, 1), rets: S(sl, 2), catOpens: S(cat, 1), catOrders: S(cat, 3) };
+  x.fbAvg = x.fbN ? S(fb, 2) / x.fbN : null; x.adOk = !!D.ad0 && D.ad0 <= a; x.posOk = pos.length > 0;
+  x.cr1 = x.opens ? x.carts / x.opens : null; x.cr2 = x.carts ? x.orders / x.carts : null; x.ctr = x.views ? x.clicks / x.views : null; x.cpc = x.clicks ? x.spend / x.clicks : null; x.cpm = x.views ? x.spend / x.views * 1000 : null; x.cpo = x.adOrd ? x.spend / x.adOrd : null;
+  x.free = Math.max(0, x.opens - x.clicks);
+  const wk = D.season.filter(r => { const lo = r[0] > a ? r[0] : a, we = caAdd(r[0], 6), hi = we < b ? we : b; return ppDiff(lo, hi) + 1 >= 4; }); x.dem = wk.length ? S(wk, 1) / wk.length : null; x.demQ = D.season[0]?.[2]; x.demTo = wk.at(-1)?.[0];
+  x.sz = {}; for (const r of D.sz) if (r[1] >= a && r[1] <= b) x.sz[r[0]] = (x.sz[r[0]] || 0) + N(r[2]);
+  return x;
+}
+// значимо ли отличие двух долей (чтобы не принимать случайный разброс за причину)
+const caZ = (k1, n1, k0, n0) => { if (!n1 || !n0) return 0; const p = (k1 + k0) / (n1 + n0), s = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n0)); return s ? (k1 / n1 - k0 / n0) / s : 0; };
+const caCh = (x1, x0) => x0 ? (x1 - x0) / x0 : null;
+function caDiag(D, len, base) {
+  const have = new Set(D.days), full = (a, b) => { for (let d = a; d <= b; d = caAdd(d, 1)) if (!have.has(d)) return false; return true; };
+  const c1 = D.d9, c0 = caAdd(c1, -len + 1), p1 = caAdd(c0, -1), p0 = caAdd(p1, -len + 1), R = { len, need: null };
+  if (!full(c0, c1) || !full(p0, p1)) { R.need = "wait"; return R; }
+  const C = caSum(D, c0, c1), P = caSum(D, p0, p1); let best = P;
+  for (let e = p1; caAdd(e, -len + 1) >= D.d0; e = caAdd(e, -1)) { const a = caAdd(e, -len + 1); if (!full(a, e)) break; const o = D.fn.reduce((t, r) => t + (r[0] >= a && r[0] <= e ? N(r[3]) : 0), 0); if (o > best.orders) best = { a, b: e, orders: o }; }
+  if (best !== P) best = caSum(D, best.a, best.b);
+  const drop = x => x.orders >= 10 && C.orders <= x.orders * 0.85;
+  R.mode = base === "auto" ? (drop(P) || !drop(best) ? "prev" : "best") : base; const B = R.mode === "best" ? best : P; Object.assign(R, { C, B, P, best });
+  R.ch = caCh(C.orders, B.orders); R.fall = C.orders < B.orders && Math.abs(C.orders - B.orders) > 1.5 * Math.sqrt(C.orders + B.orders) && R.ch <= -0.1;   // спад больше обычных колебаний
+  R.few = B.orders < 10; R.salesCh = caCh(C.sales, B.sales);
+  // вклад каждого шага воронки: заказы = переходы × доля «в корзину» × доля «корзина → заказ» (логарифмическое разложение, сумма частей = всё изменение)
+  const h = 0.5, l1 = C.orders + h, l0 = B.orders + h, Lm = l1 === l0 ? l0 : (l1 - l0) / Math.log(l1 / l0), oo = x => x.opens + h, ca = x => Math.max(x.carts, x.orders) + h;
+  R.parts = { traffic: Lm * Math.log(oo(C) / oo(B)), cart: Lm * Math.log((ca(C) / oo(C)) / (ca(B) / oo(B))), order: Lm * Math.log((l1 / ca(C)) / (l0 / ca(B))) };
+  const dA = C.clicks - B.clicks, dF = C.free - B.free, adOk = B.adOk && C.adOk; R.adOk = adOk;
+  const oCh = caCh(C.opens, B.opens) ?? 0, z1 = caZ(C.carts, C.opens, B.carts, B.opens), z2 = caZ(Math.min(C.orders, C.carts), C.carts, Math.min(B.orders, B.carts), B.carts);
+  const st = R.stage = { traffic: R.parts.traffic <= -1 && oCh <= -0.1, cart: R.parts.cart <= -1 && z1 <= -2, order: R.parts.order <= -1 && z2 <= -2 };
+  const out = [], pct = v => (v > 0 ? "+" : "−") + Math.abs(Math.round(v * 100)) + " %", add = (w, tag, stage, t, ev, act, link) => out.push({ w, tag, stage, t, ev, act, link }), fr = v => fmt(v), sh = (v, d = 1) => v == null ? "—" : ppP(v * 100, d);
+  const big = Math.max(1, ...Object.values(R.parts).map(v => Math.max(0, -v))), W = k => Math.max(0, -R.parts[k]) / big;
+  const priceNow = C.paid, prCh = B.paid && C.paid ? caCh(C.paid, B.paid) : null;
+  const catCh = B.catOpens >= 200 ? caCh(C.catOpens, B.catOpens) : null, demCh = B.dem && C.dem ? caCh(C.dem, B.dem) : null;
+  if (R.fall) {
+    if (st.traffic) {
+      const adShare = adOk && dA < 0 ? Math.min(1, dA / (C.opens - B.opens)) : 0;
+      if (adShare >= 0.25) {
+        const sp = caCh(C.spend, B.spend), ctrCh = caCh(C.ctr ?? 0, B.ctr ?? 0), cpcCh = B.cpc && C.cpc ? caCh(C.cpc, B.cpc) : null, ev = `Клики с рекламы: ${fr(B.clicks)} → ${fr(C.clicks)}, расход: ${fr(B.spend)} → ${fr(C.spend)}.`;
+        if (C.spend < 1 || C.views < 100) add(W("traffic") * (0.6 + adShare), "p", "traffic", "Реклама остановилась", `${ev} За период было всего ${fr(C.views)} показов.`, "Проверьте, почему кампании стоят: пауза, бюджет или ставка. Включите рекламу хотя бы на размеры с большим остатком.", "ads");
+        else if (sp != null && sp <= -0.15) add(W("traffic") * (0.6 + adShare), "p", "traffic", "Рекламы стало меньше", ev, "Проверьте бюджет, дневной лимит и ставки кампаний этого артикула.", "ads");
+        else if (cpcCh != null && cpcCh >= 0.15) add(W("traffic") * (0.6 + adShare), "p", "traffic", "Клик подорожал: за те же деньги приходит меньше людей", `${ev} Цена клика: ${ppX(B.cpc, 1)} → ${ppX(C.cpc, 1)}.`, "Отключите дорогие запросы без заказов и проверьте ставку.", "ads");
+        else add(W("traffic") * (0.4 + adShare), "p", "traffic", "Меньше переходов с рекламы", ev, "Посмотрите кампании этого артикула: ставку, показы и запросы.", "ads");
+        if (B.views >= 1000 && C.views >= 1000 && ctrCh <= -0.1 && caZ(C.clicks, C.views, B.clicks, B.views) <= -2) add(W("traffic") * 0.8, "p", "traffic", "На карточку в рекламе реже нажимают", `Доля нажатий (CTR): ${sh(B.ctr, 2)} → ${sh(C.ctr, 2)}.`, "Сделайте A/B-тест главного фото и сравните цену с соседями в выдаче. Именно их покупатель видит до нажатия.", "ads");
+      }
+      if (B.posOk && C.posOk && Math.min(B.posV, C.posV) >= 300 && C.pos - B.pos >= 3 && C.pos >= B.pos * 1.2) add(W("traffic") * 0.6, "p", "traffic", "Рекламная позиция в поиске опустилась", `Среднее место: ${ppX(B.pos, 0)} → ${ppX(C.pos, 0)}.`, "Поднимите ставку на запросах, которые дают заказы.", "ads");
+      const fCh = caCh(C.free, B.free);
+      if (!adOk) add(W("traffic") * 0.7, "f", "traffic", "В карточку заходят реже", `Переходы: ${fr(B.opens)} → ${fr(C.opens)} (${pct(oCh)}). Рекламы за первый период в базе нет, поэтому разделить переходы на рекламные и бесплатные нельзя.`, "Выберите более короткий период или сравнение с предыдущими днями.");
+      else if (dF < 0 && fCh <= -0.1) add(W("traffic") * (0.5 + 0.5 * (1 - adShare)), "f", "traffic", "Меньше бесплатных переходов: поиск, каталог, рекомендации", `Без рекламы: ≈${fr(B.free)} → ≈${fr(C.free)} (${pct(fCh)}).`, B.views >= 1000 && C.views < B.views * 0.5 ? "Догадка: без рекламы карточка получает меньше заказов и опускается в поиске. Верните рекламу и проверьте через неделю." : "Проверьте место карточки в поиске по главным запросам, название и характеристики. Места в бесплатной выдаче WB в нашей базе нет.");
+      if (catCh != null && catCh <= -0.1 && catCh <= oCh * 0.6) add(W("traffic") * 0.55, "p", "traffic", `Просела вся категория «${D.subject}» в кабинете`, `Переходы в остальные карточки категории: ${pct(catCh)}, в эту: ${pct(oCh)}. Значит, дело не только в этой карточке.`, "Сравните с прошлым годом: это может быть сезон. Если рекламу урезали сразу у всех, начните с неё.", "ads");
+      else if (catCh != null && catCh > -0.05) add(W("traffic") * 0.3, "f", "traffic", "Остальные карточки категории не просели", `Переходы в них: ${pct(catCh)}, в эту карточку: ${pct(oCh)}. Причина в самой карточке или её рекламе, а не в спросе.`, "");
+      if (demCh != null && demCh <= -0.1) add(W("traffic") * 0.65, "p", "traffic", "Спрос на WB снизился", `Запрос «${C.demQ}»: в среднем ${fr(B.dem)} → ${fr(C.dem)} в неделю (${pct(demCh)}). Последние данные — за неделю с ${d2(C.demTo)}.`, "Спрос рекламой не вернуть: не заказывайте новую партию и заложите скидку на распродажу.");
+    }
+    const conv = st.cart || st.order, wc = Math.max(st.cart ? W("cart") : 0, st.order ? W("order") : 0), stg = W("order") > W("cart") ? "order" : "cart"; let why = 0;
+    if (prCh != null && prCh >= 0.03 && (conv || st.traffic)) { why++; add(conv ? wc * 1.1 : W("traffic") * 0.6, "p", conv ? stg : "traffic", "Цена для покупателя выросла", `В среднем ${fr(B.paid)} → ${fr(C.paid)} ₽ (${pct(prCh)})${B.spp != null && C.spp != null && C.spp <= B.spp - 1.5 ? `, скидка WB (СПП) снизилась: ${ppX(B.spp, 0)} → ${ppX(C.spp, 0)} %` : ""}.`, "Верните прежнюю цену на 7 дней и сравните заказы. Сначала проверьте прибыль в юнит-экономике.", "unit"); }
+    if (conv) {
+      const f = caDiag.f, gone = f ? f.sz.filter(z => z.st <= 0 && N(B.sz[z.t]) > 0) : [], tot = ppSum(Object.values(B.sz)), gs = tot ? ppSum(gone, z => B.sz[z.t]) / tot : 0;
+      if (gs >= 0.1) { why++; add(wc * (0.7 + gs), "p", stg, "Закончились ходовые размеры", `Нет на складе: ${gone.map(z => esc(z.t)).join(", ")}. Раньше на них приходилось ${ppP(gs * 100)} заказов. Остаток лежит в других размерах.`, "Довезите эти размеры. Общий излишек их не заменит.", "plan"); }
+      if (st.order && B.ready && C.ready && C.ready - B.ready >= 6 && C.ready >= B.ready * 1.15) { why++; add(W("order") * 0.8, "p", "order", "Доставка стала дольше", `Среднее время до покупателя: ${ppX(B.ready / 24, 1)} → ${ppX(C.ready / 24, 1)} дн.${B.loc != null && C.loc != null ? ` Заказы с ближнего склада: ${ppP(B.loc)} → ${ppP(C.loc)}.` : ""}`, "Разложите остаток по складам тех регионов, откуда заказывают.", "supply"); }
+      if (C.fbN >= 3 && (C.fbNeg / C.fbN >= 0.25 || (B.fbN >= 3 && C.fbAvg <= B.fbAvg - 0.3))) { why++; add(wc * 0.8, "p", stg, "Свежие отзывы хуже", `За период ${fr(C.fbN)} отз., плохих (1–3★): ${fr(C.fbNeg)}, средняя оценка ${ppX(C.fbAvg, 1)}${B.fbN ? ` (было ${ppX(B.fbAvg, 1)})` : ""}.`, "Ответьте на плохие отзывы и исправьте то, на что жалуются.", "reviews"); }
+      if (st.cart) add(W("cart") * (why ? 0.45 : 0.95), why ? "g" : "f", "cart", why ? "Возможно, карточка хуже убеждает: фото, описание, цены соседей" : "Заходят, но реже кладут в корзину", `Из 100 зашедших кладут в корзину: ${ppX(B.cr1 * 100, 1)} → ${ppX(C.cr1 * 100, 1)}.${why ? "" : " Цена, размеры и отзывы заметно не менялись, поэтому причина из наших данных не видна."}`, "Догадка: проверьте первые 3–5 фото, размерную сетку и цены похожих товаров. Не менялись ли фото или описание в эти дни?");
+      if (st.order) add(W("order") * (why ? 0.4 : 0.9), why ? "g" : "f", "order", why ? "Возможно, покупатели сравнивают и уходят к соседям" : "Кладут в корзину, но не заказывают", `Из 100 корзин заказывают: ${ppX(B.cr2 * 100, 0)} → ${ppX(C.cr2 * 100, 0)}.${why ? "" : " Цена, размеры, доставка и отзывы заметно не менялись."}`, "Догадка: ждут скидку или нашли дешевле. Проверьте цены конкурентов и ближайшие акции WB.");
+    }
+  }
+  if (!R.few && !R.fall && B.sales >= 8 && C.sales <= B.sales * 0.7) add(0.8, "f", "buy", "Заказы держатся, но выкупов меньше", `Выкупы: ${fr(B.sales)} → ${fr(C.sales)} шт. при заказах ${fr(B.orders)} → ${fr(C.orders)}. Выкуп приходит на несколько дней позже заказа, часть может ещё дойти.`, "Посмотрите жалобы на размер и качество в отзывах.", "reviews");
+  if (adOk && C.views < 100 && C.opens > 0 && !out.some(x => x.link === "ads" && x.tag === "p" && x.stage === "traffic")) add(R.fall ? 0.35 : 0.5, "f", "traffic", "Карточка продаётся без рекламы", `За последние ${len} дн. показов в рекламе: ${fr(C.views)}, в период сравнения: ${fr(B.views)}.`, "При излишке попробуйте небольшую кампанию и следите, чтобы цена заказа была ниже прибыли с заказа.", "ads");
+  R.causes = out.filter(x => x.w > 0.05).sort((a, b) => b.w - a.w); return R;
+}
+
+const CA_TAG = { p: ["Вероятная причина", "изменилось в те же дни, когда упали заказы"], f: ["Факт", "видно в цифрах WB"], g: ["Догадка", "данными не подтверждена, нужно проверить"] };
+const CA_LINK = { ads: ["#ads", "Открыть рекламу"], unit: ["#unit", "Проверить прибыль"], plan: ["#plan", "Открыть автоподсорт"], supply: ["#supply", "Открыть поставки"], reviews: ["reviews", "Открыть отзывы"] };
+const CA_ST = { traffic: "переходы", cart: "корзина", order: "заказ", buy: "выкуп" };
+const caPer = (a, b) => `${d2(a)}–${d2(b)}`;
+function caChart(D, R, t, rows, step, unit) {
+  const W = 520, H = 120, L = 8, T = 10, Bt = 20, n = ppDiff(D.d0, D.d9) + 1, x = d => L + (W - 2 * L) * ppDiff(D.d0, d) / (n - 1), vals = new Map(rows), all = [...vals.values()].filter(v => v != null); if (!all.length) return "";
+  const mx = Math.max(...all) || 1, mn = step ? Math.min(...all) * 0.96 : 0, y = v => T + (H - T - Bt) * (1 - (v - mn) / ((mx - mn) || 1)); let p = "", pen = false, last = null;
+  for (let i = 0; i < n; i++) { const d = caAdd(D.d0, i), v = vals.get(d); if (v == null) { if (!step) pen = false; continue; } p += pen ? (step ? `H${x(d).toFixed(1)}V${y(v).toFixed(1)}` : `L${x(d).toFixed(1)} ${y(v).toFixed(1)}`) : `M${x(d).toFixed(1)} ${y(v).toFixed(1)}`; pen = true; last = [d, v]; }
+  const band = (s, c) => { const h = (W - 2 * L) / (n - 1) / 2; return `<rect class="${c}" x="${(x(s.a) - h).toFixed(1)}" y="${T - 6}" width="${(x(s.b) - x(s.a) + 2 * h).toFixed(1)}" height="${H - T - Bt + 8}" rx="6"/>`; };
+  return `<figure class="cach" data-t="${esc(t)}" data-u="${esc(unit)}" data-v="${esc(JSON.stringify(Array.from({ length: n }, (_, i) => vals.get(caAdd(D.d0, i)) ?? null)))}" data-d0="${D.d0}"><figcaption>${t}<span class="m">макс. ${fmt(mx)}${unit ? " " + unit : ""}</span></figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t)} по дням">${band(R.B, "cb0")}${band(R.C, "cb1")}<line class="cax" x1="${L}" x2="${W - L}" y1="${H - Bt}" y2="${H - Bt}"/><path d="${p}"/><line class="cxh" y1="${T - 6}" y2="${H - Bt}" x1="0" x2="0" hidden/>${last ? `<circle cx="${x(last[0]).toFixed(1)}" cy="${y(last[1]).toFixed(1)}" r="4"/>` : ""}<text x="${L}" y="${H - 5}">${d2(D.d0)}</text><text x="${W - L}" y="${H - 5}" text-anchor="end">${d2(D.d9)}</text></svg><div class="catip" hidden></div></figure>`;
+}
+document.addEventListener("pointermove", e => { const f = e.target.closest?.(".cach"); for (const o of document.querySelectorAll(".cach.on")) if (o !== f) { o.classList.remove("on"); o.querySelector(".catip").hidden = true; o.querySelector(".cxh").setAttribute("hidden", ""); } if (!f) return;
+  const v = f._v ||= JSON.parse(f.dataset.v), sv = f.querySelector("svg"), r = sv.getBoundingClientRect(), k = 520 / r.width, i = Math.max(0, Math.min(v.length - 1, Math.round(((e.clientX - r.left) * k - 8) / 504 * (v.length - 1)))), X = 8 + 504 * i / (v.length - 1), l = f.querySelector(".cxh"), t = f.querySelector(".catip");
+  l.removeAttribute("hidden"); l.setAttribute("x1", X); l.setAttribute("x2", X); t.hidden = false; t.textContent = `${d2(caAdd(f.dataset.d0, i))}: ${v[i] == null ? "нет данных" : fmt(v[i]) + (f.dataset.u ? " " + f.dataset.u : "")}`; t.style.left = Math.min(r.width - 120, Math.max(0, X / k - 50)) + "px"; f.classList.add("on"); });
+
+async function caLoadList(cab) { if (CA.busy.list || !live) return; CA.busy.list = true; try { CA.list = await caApi("card_list", { cab }); CA.listErr = null; } catch (e) { CA.listErr = caErr(e); } CA.busy.list = false; if (sel.cab !== cab) { CA.list = null; CA.listErr = null; } renderCard(); }
+async function caLoad(cab, nm) { const k = cab + "|" + nm; if (CA.busy[k] || !live) return; CA.busy[k] = true; try { CA.d[k] = await caApi("card_analysis", { cab, nm }); delete CA.err[k]; } catch (e) { CA.err[k] = caErr(e); } delete CA.busy[k]; renderCard(); }
+function renderCard() {
+  const el = $("ca-body"); if (!el || $("v-goods").hidden || goodsSub() !== "card") return;
+  if (CA.cab !== sel.cab || CA.src !== data) { if (CA.cab !== sel.cab) CA.nm = CA.cab === null ? CA.nm : null; CA.cab = sel.cab; CA.src = data; CA.list = null; CA.listErr = null; CA.d = {}; CA.err = {}; }
+  const F = stkFacts(), subj = new Map(); for (const p of [...(data.prices || []), ...(data.dims || [])]) if (p.cabinet_id === sel.cab && p.subject) subj.set(String(p.nm_id), p.subject);
+  const img = nm => (data.photos || {})[nm] ? `<img src="${data.photos[nm]}" alt="" loading="lazy">` : '<span class="noimg"></span>';
+  if (!live) { el.innerHTML = `<p class="note">Анализ появится, когда сайт подключится к базе.</p>`; return; }
+  if (!CA.nm) {
+    if (!CA.list && !CA.listErr) { caLoadList(sel.cab); }
+    const L = new Map((CA.list?.rows || []).map(r => [String(r[0]), r])), cost = new Map((data.prices || []).filter(x => x.cabinet_id === sel.cab).map(x => [String(x.nm_id), N(x.price)])), all = [...F.values()].filter(o => o.state), n = k => all.filter(o => o.state === k).length, q = CA.q || "";
+    const list = all.filter(o => (!CA.f || o.state === CA.f) && (!q || (o.vc + " " + o.nm + " " + (subj.get(o.nm) || "")).toLowerCase().includes(q))).map(o => ({ ...o, l: L.get(o.nm), sum: cost.has(o.nm) ? cost.get(o.nm) * o.have : null })).sort((a, b) => (b.sum ?? -1) - (a.sum ?? -1) || b.have - a.have);
+    const ready = CA.list && CA.list.ready >= 28, dl = (a, b) => { const c = caCh(a, b); return `${fmt(b)} → <b>${fmt(a)}</b>${c == null || b < 10 ? "" : `<span class="m ${c <= -0.15 ? "pp-bad" : c >= 0.15 ? "pp-ok" : ""}">${c > 0 ? "+" : "−"}${Math.abs(Math.round(c * 100))} %</span>`}`; };
+    const keep = document.activeElement?.id === "ca-q";
+    el.innerHTML = `<p class="note" style="margin:-6px 0 10px">Выберите карточку: сайт сравнит два периода и покажет, на каком шаге потеряны заказы и что изменилось в эти дни. Сверху карточки, где в остатках больше всего денег.</p>
+      <div class="tools"><label>Поиск<input type="search" id="ca-q" placeholder="Артикул или категория" value="${esc(q)}"></label><label>Остаток<select id="ca-f">${[["", "Все", all.length], ["over", "Излишек", n("over")], ["def", "Дефицит", n("def")], ["ok", "В норме", n("ok")]].map(([k, t, c]) => `<option value="${k}"${CA.f === k ? " selected" : ""}>${t} (${c})</option>`).join("")}</select></label></div>
+      ${CA.listErr ? `<p class="cqwarn">${esc(CA.listErr)}</p>` : CA.list && !ready ? `<p class="cqwarn">История переходов и заказов загружается из WB: готово ${CA.list.ready} из 28 дней. Обновите страницу через несколько минут.</p>` : ""}
+      <div class="scroll"><table class="num cat"><thead><tr><th>Артикул</th><th>Статус</th><th title="На сколько дней хватит остатка при нынешних продажах">Оборач., дн.</th><th>Остаток</th><th title="Последние 14 полных дней против 14 дней до них">Заказы, 14 дн.</th><th title="Последние 14 полных дней против 14 дней до них">Переходы, 14 дн.</th><th>Сумма по себест.</th></tr></thead><tbody>${list.map(o => `<tr class="clk" data-card="${o.nm}" tabindex="0"><td style="text-align:left"><div class="pa">${img(o.nm)}<div><b>${esc(o.vc)}</b><span class="m">${esc(subj.get(o.nm) || "Без категории")} · WB ${o.nm}</span></div></div></td><td>${stkPill(o.state)}</td><td>${o.turn != null ? fmt(o.turn) : "нет продаж"}</td><td>${fmt(o.have)}</td><td>${ready ? dl(N(o.l?.[1]), N(o.l?.[2])) : "—"}</td><td>${ready ? dl(N(o.l?.[3]), N(o.l?.[4])) : "—"}</td><td>${o.sum != null ? fmt(o.sum) : "—"}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">Таких карточек нет.</td></tr>`}</tbody></table></div>`;
+    $("ca-q").addEventListener("input", e => { CA.q = e.target.value.trim().toLowerCase(); CA.qraw = e.target.value; renderCard(); }); if (keep) { const i = $("ca-q"); i.value = CA.qraw || ""; i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    $("ca-f").addEventListener("change", e => { CA.f = e.target.value; renderCard(); }); return;
+  }
+  const nm = CA.nm, k = sel.cab + "|" + nm, f = F.get(nm), D = CA.d[k], vc = f?.vc || nm;
+  const head = `<div class="cahd"><button type="button" class="caback" data-card="">← Все карточки</button><div class="pa">${img(nm)}<div><h3>${esc(vc)}</h3><span class="m">${esc(f?.title || subj.get(nm) || "")} · <a href="https://www.wildberries.ru/catalog/${encodeURIComponent(nm)}/detail.aspx" target="_blank" rel="noopener">WB ${esc(nm)}</a></span></div></div></div>
+    <div class="ppgr">${ppK("Статус остатка", stkPill(f?.state), f?.state === "over" ? "товара больше, чем на квартал продаж" : f?.state === "def" ? "хватит меньше чем на 35 дней" : "")}${ppK("Оборачиваемость", f?.turn != null ? fmt(f.turn) + " <small>дн.</small>" : "—", f?.turn != null ? "на столько хватит остатка" : "продаж за 14 дней нет")}${ppK("Остаток и поставки", fmt(f?.have) + " <small>шт.</small>", f?.tr ? `в поставках ${fmt(f.tr)}` : "")}${ppK("Продаётся в день", ppX(f?.pd ?? 0, 1) + " <small>шт.</small>", `доля выкупа ${ppP(N(f?.bo) * 100)}`)}</div>`;
+  if (!D) { if (!CA.err[k]) caLoad(sel.cab, nm); el.innerHTML = head + (CA.err[k] ? `<p class="cqwarn">${esc(CA.err[k])}</p>` : `<p class="note">Собираю данные карточки…</p>`); return; }
+  const tools = `<div class="tools"><label>Сравнить последние<select id="ca-len">${[7, 14, 28].map(n => `<option value="${n}"${CA.len === n ? " selected" : ""}>${n} дней</option>`).join("")}</select></label><label>с чем<select id="ca-base">${[["auto", "Подобрать автоматически"], ["prev", "С предыдущими днями"], ["best", "С лучшими днями за 75 дней"]].map(([v, t]) => `<option value="${v}"${CA.base === v ? " selected" : ""}>${t}</option>`).join("")}</select></label></div>`;
+  D.f = f; const R = caDiag2(D, f);
+  const bind = () => { $("ca-len").onchange = e => { CA.len = N(e.target.value); renderCard(); }; $("ca-base").onchange = e => { CA.base = e.target.value; renderCard(); }; };
+  if (R.need) { el.innerHTML = head + tools + `<p class="cqwarn">История переходов и заказов ещё загружается из WB: есть ${D.days.length} из 75 дней. Для этого сравнения нужно ${CA.len * 2} последних. Обновите страницу через несколько минут или выберите период короче.</p>`; bind(); return; }
+  const { C, B } = R, sg = v => (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(v)), pc = v => v == null ? "" : (v > 0 ? "+" : "−") + Math.abs(Math.round(v * 100)) + " %";
+  const top = R.causes.find(x => x.tag !== "g"), main = Object.entries(R.parts).sort((a, b) => a[1] - b[1])[0][0], MAIN = { traffic: "в карточку стали реже заходить", cart: "зашедшие реже кладут товар в корзину", order: "из корзины реже оформляют заказ" };
+  const what = R.mode === "best" ? `лучшие ${R.len} дней (${caPer(B.a, B.b)})` : `предыдущие ${R.len} дней (${caPer(B.a, B.b)})`;
+  const title = R.few ? "Заказов слишком мало, чтобы искать причину спада" : R.fall ? `Заказы упали на ${Math.abs(Math.round(R.ch * 100))} %: ${MAIN[main]}` : R.ch >= 0.1 ? `Спада нет: заказов стало больше на ${Math.round(R.ch * 100)} %` : "Спада заказов нет";
+  const text = R.few ? `За последние ${R.len} дней ${fmt(C.orders)} заказов, в период сравнения ${fmt(B.orders)}. При таких числах разница может быть случайной.` : R.fall ? `Было ${fmt(B.orders)}, стало ${fmt(C.orders)} заказов за ${R.len} дней. Сравниваю ${caPer(C.a, C.b)} и ${what}.${top ? ` Начните с первого пункта: «${top.t[0].toLowerCase() + top.t.slice(1)}».` : ""}` : `${fmt(B.orders)} → ${fmt(C.orders)} заказов. Сравниваю ${caPer(C.a, C.b)} и ${what}.`;
+  const over = f?.state === "over" && !R.fall ? ` Излишек возник не из-за спада: товара завезли больше, чем продаётся.${f.turn ? ` При нынешних продажах его хватит на ${fmt(f.turn)} дней.` : ""}` : "";
+  const mxp = Math.max(...Object.values(R.parts).map(Math.abs), 1), bar = (k2, t, ev) => { const v = R.parts[k2]; return `<div class="cab"><div class="cabl"><b>${t}</b><span class="m">${ev}</span></div><div class="cabt"><i class="${v < 0 ? "dn" : "up"}" style="width:${(Math.abs(v) / mxp * 50).toFixed(1)}%"></i></div><div class="cabv">${Math.abs(v) < 0.5 ? "0" : sg(v)}</div></div>`; };
+  const p1 = (v, d = 1) => v == null ? "—" : ppP(v * 100, d);
+  const row = (t, b, c, fm, good, mut) => { const ch = b != null && c != null && b ? (c - b) / Math.abs(b) : null, cl = ch == null || Math.abs(ch) < 0.05 || !good ? "" : ch * good > 0 ? "pp-ok" : "pp-bad"; return `<tr><td style="text-align:left">${t}${mut ? `<span class="m">${mut}</span>` : ""}</td><td>${b == null ? "—" : fm(b)}</td><td><b>${c == null ? "—" : fm(c)}</b></td><td class="${cl}">${ch == null ? "—" : Math.abs(ch) < 0.005 ? "0 %" : pc(ch)}</td></tr>`; }, grp = t => `<tr class="cag"><td colspan="4" style="text-align:left"><b>${t}</b></td></tr>`;
+  const np = (() => { const ws = new Set([...new Set(data.products.filter(p => p.cabinet_id === sel.cab).map(p => String(p.period_from).slice(0, 10)))].sort().slice(-4)); let q = 0, s = 0, no = false; for (const p of data.products) if (p.cabinet_id === sel.cab && String(p.nm_id) === nm && ws.has(String(p.period_from).slice(0, 10))) { q += N(p.sq); s += N(p.np); no = no || p.no_price; } return { q, v: q > 0 && !no ? s / q : null }; })();
+  const fbk = (data.fbk || []).find(x => x.cabinet_id === sel.cab && String(x.nm) === nm), th = (fbk?.th || []).filter(t => N(t.n) >= 2).slice(0, 4);
+  const szs = (f?.sz || []).slice().sort((a, b) => String(a.t).localeCompare(String(b.t), "ru", { numeric: true })), have = new Set(D.days);
+  el.innerHTML = head + tools + `
+    <div class="card caver ${R.fall ? "bad" : ""}"><h2>${title}</h2><p>${text}${over}</p>${np.v != null ? `<p class="note" style="margin:8px 0 0">Прибыль с одной проданной штуки за последние 4 недели отчётов: <b class="${np.v < 0 ? "pp-bad" : ""}">${sg(np.v)} сом</b>. ${np.v <= 0 ? "Скидка и лишняя реклама увеличат убыток." : "Скидка и реклама на одну продажу должны стоить меньше этой суммы."}</p>` : ""}</div>
+    ${R.few ? "" : `<div class="card adcard"><div class="adch"><h2>Где ${R.fall ? "потеряны" : "изменились"} заказы</h2><span class="m">всего ${sg(C.orders - B.orders)} заказов</span></div>${bar("traffic", "Переходы в карточку", `${fmt(B.opens)} → ${fmt(C.opens)}`)}${bar("cart", "Кладут в корзину", `${p1(B.cr1)} → ${p1(C.cr1)} зашедших`)}${bar("order", "Оформляют заказ", `${p1(B.cr2, 0)} → ${p1(C.cr2, 0)} корзин`)}<p class="ppnote">Число справа показывает, сколько заказов добавил или отнял каждый шаг. Это расчёт по воронке WB.</p></div>`}
+    ${R.causes.length ? `<div class="card adcard"><div class="adch"><h2>${R.fall ? "Возможные причины, от главной" : "На что обратить внимание"}</h2></div><ol class="cal">${R.causes.map(x => `<li><div class="cat1"><span class="catag t-${x.tag}" title="${CA_TAG[x.tag][1]}">${CA_TAG[x.tag][0]}</span><span class="m">шаг: ${CA_ST[x.stage]}</span></div><b>${esc(x.t)}</b><p>${x.ev}</p>${x.act ? `<p class="cado"><b>Что сделать:</b> ${x.act}</p>` : ""}${x.link ? `<a href="${CA_LINK[x.link][0]}" data-calink="${x.link}">${CA_LINK[x.link][1]} →</a>` : ""}</li>`).join("")}</ol><p class="ppnote"><b>Факт</b> виден в цифрах WB. <b>Вероятная причина</b> изменилась в те же дни, что и заказы, но это совпадение, а не доказательство. <b>Догадку</b> нужно проверить самим.</p></div>` : R.fall ? `<div class="card adcard"><h2>Явной причины в данных нет</h2><p>Ни один шаг воронки не просел заметно сильнее обычных колебаний. Выберите другой период сравнения.</p></div>` : ""}
+    <div class="card adcard"><div class="adch"><h2>По дням</h2><span class="m"><i class="cak k0"></i>период сравнения <i class="cak k1"></i>последние ${R.len} дней</span></div><div class="cachs">${caChart(D, R, "Заказы", D.days.map(d => [d, N(D.fn.find(r => r[0] === d)?.[3])]), false, "шт.")}${caChart(D, R, "Переходы в карточку", D.days.map(d => [d, N(D.fn.find(r => r[0] === d)?.[1])]), false, "")}${caChart(D, R, "Цена для покупателя", D.pr.map(r => [r[0], r[3]]), true, "₽")}${D.ad0 ? caChart(D, R, "Расход на рекламу", Array.from({ length: ppDiff(D.ad0 > D.d0 ? D.ad0 : D.d0, D.d9) + 1 }, (_, i) => caAdd(D.ad0 > D.d0 ? D.ad0 : D.d0, i)).map(d => [d, N(D.ad.find(r => r[0] === d)?.[5])]), false, "") : ""}</div></div>
+    <div class="card adcard"><div class="adch"><h2>Было и стало</h2></div><div class="scroll"><table class="num cat cam"><thead><tr><th>Показатель</th><th>${caPer(B.a, B.b)}</th><th>${caPer(C.a, C.b)}</th><th>Изменение</th></tr></thead><tbody>
+      ${grp("Продажи")}${row("Заказы, шт.", B.orders, C.orders, fmt, 1)}${row("Выкупы, шт.", B.sales, C.sales, fmt, 1, "приходят на несколько дней позже заказов")}
+      ${grp("Воронка карточки")}${row("Переходы в карточку", B.opens, C.opens, fmt, 1)}${row("Добавили в корзину", B.cr1, C.cr1, p1, 1, "доля от зашедших")}${row("Заказали из корзины", B.cr2, C.cr2, v => p1(v, 0), 1)}${row("Добавили в избранное", B.wish, C.wish, fmt, 1)}
+      ${grp("Цена")}${row("Ваша цена, ₽", B.price, C.price, fmt, 0)}${row("Скидка WB (СПП), %", B.spp, C.spp, v => ppX(v, 0), 0)}${row("Цена для покупателя, ₽", B.paid, C.paid, fmt, -1)}
+      ${grp("Реклама")}${R.adOk ? row("Расход", B.spend, C.spend, fmt, 0) + row("Показы", B.views, C.views, fmt, 1) + row("Нажимают на рекламу (CTR)", B.ctr, C.ctr, v => p1(v, 2), 1, "зависит от главного фото, цены и места") + row("Цена клика", B.cpc, C.cpc, v => ppX(v, 1), -1) + row("Заказы с рекламы", B.adOrd, C.adOrd, fmt, 1) + row("Расход на один заказ", B.cpo, C.cpo, fmt, -1) + row("Среднее место в рекламе", B.posOk ? B.pos : null, C.posOk ? C.pos : null, v => ppX(v, 0), -1) : `<tr><td colspan="4" style="text-align:left" class="m">За первый период рекламы в базе нет: сбор начался ${d2(D.ad0 || "") || "позже"}.</td></tr>`}
+      ${grp("Доставка, отзывы, спрос")}${row("Доставка до покупателя, дн.", B.ready && B.ready / 24, C.ready && C.ready / 24, v => ppX(v, 1), -1)}${row("Заказы с ближнего склада", B.loc, C.loc, v => ppP(v), 1)}${row("Новые отзывы", B.fbN, C.fbN, fmt, 0)}${row("Средняя оценка новых отзывов", B.fbAvg, C.fbAvg, v => ppX(v, 1), 1)}${D.season.length ? row(`Запрос «${esc(B.demQ || C.demQ)}» на WB, в неделю`, B.dem, C.dem, fmt, 1) : ""}${B.catOpens ? row("Переходы в другие карточки категории", B.catOpens, C.catOpens, fmt, 1) : ""}
+    </tbody></table></div></div>
+    ${szs.length ? `<div class="card adcard"><div class="adch"><h2>Размеры</h2><span class="m">общий излишек может скрывать нехватку ходовых размеров</span></div><div class="scroll"><table class="num cat"><thead><tr><th>Размер</th><th>На складах</th><th>В поставках</th><th>Заказы было</th><th>Заказы стало</th><th>Оборач., дн.</th><th>Статус</th></tr></thead><tbody>${szs.map(z => `<tr><td style="text-align:left">${esc(z.t || "—")}</td><td><b>${fmt(z.st)}</b></td><td>${fmt(z.tr)}</td><td>${fmt(B.sz[z.t])}</td><td>${fmt(C.sz[z.t])}</td><td>${z.turn != null ? fmt(z.turn) : "—"}</td><td>${stkPill(z.state)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
+    ${th.length ? `<div class="card adcard"><div class="adch"><h2>На что жалуются</h2><span class="m">отзывы за 180 дней</span></div><div class="cath">${th.map(t => `<div><b>${esc(t.t)}</b> · ${fmt(t.n)}${t.ex?.[0] ? `<span class="m">«${esc(t.ex[0])}»</span>` : ""}</div>`).join("")}</div></div>` : ""}
+    <div class="card adcard"><h2>Чего в данных нет</h2><p class="note" style="margin:0">Сайт не оценивает сами фото и описание. О главном фото можно судить только по тому, как часто на него нажимают в рекламе. Нет показов и места карточки в бесплатном поиске, нет истории остатков по размерам и цен конкурентов за эти дни. Бесплатные переходы посчитаны примерно: все переходы минус клики с рекламы.</p></div>`;
+  bind();
+}
+const caDiag2 = (D, f) => { caDiag.f = f; return caDiag(D, CA.len, CA.base); };
+document.addEventListener("click", e => { const a = e.target.closest("[data-calink]"); if (!a) return; if (a.dataset.calink === "reviews") { e.preventDefault(); sel.sub.goods = "reviews"; save(); showTab("goods", "reviews"); markGroups("goods"); scrollTo(0, 0); } });
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches?.("tr[data-card]")) openCard(e.target.dataset.card); });
 
 /* ---------- Товары ---------- */
 function spark(vals) {
@@ -3293,7 +3490,7 @@ const setCode = c => { try { c ? localStorage.setItem("sl-code", c) : localStora
 (() => { const u = new URL(location.href), k = u.searchParams.get("k"); if (k) { setCode(k.trim()); u.searchParams.delete("k"); history.replaceState(null, "", u.pathname + (u.search || "") + u.hash); } })();
 // пока вкладка открыта и видна — раз в 2 минуты отмечаемся на сервере («на сайте сейчас» в Доступах)
 async function remote(action, args = {}) {
-  const r = await fetch(action.startsWith("cabinet_") ? API_URL.replace(/app-api$/, "cabinet-admin") : API_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) });
+  const r = await fetch(action.startsWith("cabinet_") ? API_URL.replace(/app-api$/, "cabinet-admin") : action.startsWith("card_") ? API_URL.replace(/app-api$/, "card-api") : API_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { setCode(""); showGate(j.error || "Код не подходит"); throw new Error(j.error || "нет доступа"); }
   if (!r.ok) throw new Error(j.error || "ошибка " + r.status);
@@ -3339,6 +3536,8 @@ async function api(action, a) {
     case "comp_match_add": return sqlCall(`select comp_match_add(${sq(a.cab)}::uuid, ${Number(a.own)}, ${Number(a.comp)}) as data`);
     case "compensations": return sqlCall(`select app_compensations(${sq(a.cab)}::uuid, ${sq(a.from)}::date, ${sq(a.to)}::date) as data`);
     case "product_sizes": return sqlCall(`select app_product_sizes(${sq(a.cab)}::uuid, ${sq(a.from)}::date, ${sq(a.to)}::date) as data`);
+    case "card_list": return sqlCall(`select app_card_list(${sq(a.cab)}::uuid) as data`);
+    case "card_analysis": return sqlCall(`select app_card_analysis(${sq(a.cab)}::uuid, ${Number(a.nm)}) as data`);
     case "cabinet_list": return sqlCall(`select cabinet_admin_list() as data`);
     case "cabinet_submit": return sqlCall(`select cabinet_submit(${sq(a.kind)}, ${a.cab ? sq(a.cab) + "::uuid" : "null"}, ${sq(a.name || "")}, ${sq(JSON.stringify(a.enc))}::jsonb) as data`);
     case "cabinet_retry": return sqlCall(`select cabinet_retry(${sq(a.id)}::uuid) as data`);
@@ -4083,7 +4282,7 @@ const ICO = {
   arrow: '<path d="M7 17L17 7M9 7h8v8"/>',
 };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ICO.bars}</svg>`;
-const NAVS = [["obzor", "Главная", "home"], "Финансы", ["finance", "Отчёт", "file"], ["unit", "Юнит-экономика", "target"], "Продажи", ["season", "План продаж", "target"], ["pulse", "РНП", "pulse"], ["goods", "Анализ конкурентов", "eye", "comp"], ["ads", "Реклама", "mega"], "Товары", ["goods", "Остатки", "box", "stock"], ["goods", "Отзывы", "chat", "reviews"], ["goods", "Ошибки упаковки", "check", "control"], ["supply", "Поставки", "truck"], "Документы", ["appeal", "Обращения", "chat"]];
+const NAVS = [["obzor", "Главная", "home"], "Финансы", ["finance", "Отчёт", "file"], ["unit", "Юнит-экономика", "target"], "Продажи", ["season", "План продаж", "target"], ["pulse", "РНП", "pulse"], ["goods", "Анализ конкурентов", "eye", "comp"], ["ads", "Реклама", "mega"], "Товары", ["goods", "Остатки", "box", "stock"], ["goods", "Анализ карточки", "target", "card"], ["goods", "Отзывы", "chat", "reviews"], ["goods", "Ошибки упаковки", "check", "control"], ["supply", "Поставки", "truck"], "Документы", ["appeal", "Обращения", "chat"]];
 function buildMobileNav() {
   const tb = document.createElement("div"); tb.className = "tabbar"; tb.setAttribute("role", "navigation"); tb.setAttribute("aria-label", "Разделы");
   tb.innerHTML = `<a href="#finance" data-v="finance">${ico("file")}Финансы</a><a href="#goods" data-v="goods" data-sub="stock">${ico("box")}Товары</a><a href="#obzor" data-v="obzor" class="tbc"><span class="o">${ico("home")}</span>Главная</a><a href="#pulse" data-v="pulse">${ico("pulse")}РНП</a><button type="button" id="tb-more" aria-expanded="false" aria-controls="drawer">${ico("menu")}Ещё</button>`;
@@ -4155,7 +4354,7 @@ function showTab(v, k, quiet) {
   const sec = $("v-" + v);
   for (const p of sec.querySelectorAll(":scope > .ss")) p.hidden = v === "goods" ? !(p.dataset.ss === k || (k !== "comp" && p.dataset.ss === "prices")) : p.dataset.ss !== k;
   for (const b of sec.querySelectorAll(".segtabs button")) b.setAttribute("aria-selected", String(b.dataset.k === k));
-  sel.sub[v] = k; save(); if (v === "goods" && typeof markGroups === "function") markGroups("goods"); if (v === "goods" && k === "comp" && live) cqOpen();
+  sel.sub[v] = k; save(); if (v === "goods" && typeof markGroups === "function") markGroups("goods"); if (v === "goods" && k === "comp" && live) cqOpen(); if (v === "goods" && k === "card") renderCard();
   if (!quiet) { const bar = sec.querySelector(".segtabs"); if (bar && bar.getBoundingClientRect().top < 0) scrollTo({ top: Math.max(0, bar.getBoundingClientRect().top + scrollY - hhPx()), behavior: "smooth" }); }
 }
 function showSub(v, k) {
@@ -4679,7 +4878,7 @@ $("v-season").addEventListener("submit", async e => { if (e.target.id !== "pp-in
   try { await ppApi("input_set", { cab: f.dataset.cab, nm: Number(f.dataset.nm), key: f.key.value, value: f.value.value }); $("pp-iner").className = "pp-ok"; $("pp-iner").textContent = "Сохранено. Нажмите «Пересчитать прогноз», чтобы данные вошли в расчёт."; } catch (x) { $("pp-iner").className = "pperr"; $("pp-iner").textContent = String(x.message || x); } b.disabled = false; });
 function renderPP() { if ($("v-season").hidden) return; if (PP.cab !== sel.cab) { PP.cab = sel.cab; PP.edits = {}; Object.assign(PP.ov, { q: "", s: "", m: "", a: "", st: "" }); Object.assign(PP.f, { q: "", s: "", k: "", st: "" }); if (live && PP.list && PP.tab !== "old") ppLoad(); if (PP.nw && PP.nw.cab !== sel.cab) PP.nw = null; } if (PP.tab === "old") return ppRender(); if (PP.nw) return; const S = ppPlan(); if (!PP.list || (PP.id[sel.cab] === undefined)) { if (live) ppLoad(); ppRender(); } else if (!Object.keys(PP.edits).length) { ppRender(); if (PP.id[sel.cab] && !S) ppLoad(); } }
 const VG = { obzor: "obzor", finance: "fin", unit: "fin", pulse: "sales", season: "sales", ads: "sales", goods: "goods", supply: "sup", control: "goods", appeal: "appeal", links: "appeal" };
-const goodsSub = () => { const k = (sel.sub || {}).goods; return ["comp", "stock", "reviews", "control"].includes(k) ? k : "stock"; };
+const goodsSub = () => { const k = (sel.sub || {}).goods; return ["comp", "stock", "card", "reviews", "control"].includes(k) ? k : "stock"; };
 function markGroups(v) {
   const g = v === "goods" && goodsSub() === "comp" ? "sales" : VG[v] || "obzor", sn = $("subnav"); let any = false;
   for (const a of document.querySelectorAll("nav.gnav a")) { if (a.dataset.g === g) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
@@ -4728,13 +4927,14 @@ function route() {
   markGroups(v); render(); markMobileNav(v); decorateKpis();
   if (h === "plan") { DP.mode = "auto"; dpApply(); setTimeout(() => { const el = $("plan"); if (el) scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + scrollY - hhPx()), behavior: "smooth" }); }, 80); } else spySub();
 }
-function render() { fillSelectors(); renderObzor(); renderFinance(); renderPulse(); renderGoods(); renderPlan(); renderStock(); renderAds(); renderFeedback(); renderComp(); renderSeason(); renderPP(); renderPlanPulse(); renderRegions(); renderExtra(); renderPrcInfo(); renderControl(); renderSupply(); dpApply(); renderAppeals(); renderLinks(); renderRecon(); renderOrders(); fillUnitArts(); calcUnit(); fillPdfPer(); if (typeof decorateKpis === "function") decorateKpis(); if (typeof setHH === "function") requestAnimationFrame(setHH); }
+function render() { fillSelectors(); renderObzor(); renderFinance(); renderPulse(); renderGoods(); renderPlan(); renderStock(); renderCard(); renderAds(); renderFeedback(); renderComp(); renderSeason(); renderPP(); renderPlanPulse(); renderRegions(); renderExtra(); renderPrcInfo(); renderControl(); renderSupply(); dpApply(); renderAppeals(); renderLinks(); renderRecon(); renderOrders(); fillUnitArts(); calcUnit(); fillPdfPer(); if (typeof decorateKpis === "function") decorateKpis(); if (typeof setHH === "function") requestAnimationFrame(setHH); }
 
 // данные приходят по одному кабинету: пока новый загружается, на экране остаётся прежний (sel.cab меняется вместе с данными)
 $("cab").addEventListener("change", e => loadLive(e.target.value));
 $("week").addEventListener("change", e => { sel.week = e.target.value; save(); render(); });
 $("g-cat").addEventListener("change", renderGoods);
 $("st-q").addEventListener("input", renderStock);
+$("st-f").addEventListener("change", renderStock);
 $("g-q").addEventListener("input", () => { $("pl-q").value = $("g-q").value; renderGoods(); });
 $("pl-q").addEventListener("input", () => { $("g-q").value = $("pl-q").value; renderGoods(); });
 $("pl-sort").addEventListener("change", () => { sel.plsort = $("pl-sort").value; save(); renderPlan(); });
@@ -5449,8 +5649,8 @@ nav.subnav a[aria-current=page]{color:#0b2a3d;background:#bfe3f8;border-color:#8
 .cpth{width:54px;height:72px;object-fit:cover;border-radius:10px;flex:0 0 54px;background:var(--soft)}.cpth.ph0{display:grid;place-items:center;font-size:10px;color:var(--mut);text-align:center}.cpth.own{width:42px;height:56px;flex-basis:42px;outline:2px solid var(--teal)}
 @media (max-width:760px){
   .segtabs{background:var(--panel)!important;box-shadow:0 6px 18px rgba(0,0,0,.25)}
-  /* Остатки: только главное — артикул, на складах, в пути, хватит на */
-  #st-table th:nth-child(4),#st-table td:nth-child(4),#st-table th:nth-child(n+6),#st-table td:nth-child(n+6){display:none}
+  /* Остатки: только главное — артикул, на складах, оборачиваемость, статус */
+  #st-table th:nth-child(3),#st-table td:nth-child(3),#st-table th:nth-child(n+5),#st-table td:nth-child(n+5):not([colspan]){display:none}#st-table .mst{display:block;margin-top:5px}#st-table .mst .m{white-space:nowrap}
   #st-table{font-size:13px;min-width:0!important;width:100%}#st-table th,#st-table td{padding:9px 6px}#st-table th{font-size:10px}
   #st-table td:first-child{white-space:normal;max-width:46vw}
   .ss[data-ss="stock"] .scroll{overflow-x:hidden}
@@ -5639,6 +5839,18 @@ details.rcdet{margin-top:18px}
 .ppbar input,.ppbar select,.ppf input,.ppf select,.ppin{min-height:38px;border:1px solid var(--rule);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;font-size:14px;padding:0 10px;max-width:100%}
 .ppbar select{max-width:260px}.ppf{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}.ppgr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
 .ppk{background:var(--panel);border:1px solid var(--rule);border-radius:18px;padding:14px 16px}.ppk .l{font-size:13px;color:var(--mut)}.ppk .v{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.2;margin-top:2px;font-variant-numeric:tabular-nums}.ppk .v small{font-size:13px;font-weight:500;color:var(--mut)}.ppk .d{font-size:13px;color:var(--mut);margin-top:2px}button.ppk{font:inherit;color:inherit;text-align:left;cursor:pointer}button.ppk:hover{border-color:var(--teal)}
+/* Анализ карточки */
+#v-goods{--p-bad:light-dark(#b3261e,#ff8a80);--p-ok:light-dark(#0b6b3a,#6fd39b);--p-warn:light-dark(#8a5a00,#f0b849);}
+.stx{border:1px solid currentColor;background:none;font:inherit;font-size:13px;font-weight:600;border-radius:999px;padding:5px 11px;cursor:pointer;white-space:nowrap;min-height:32px}.stx:hover{background:color-mix(in srgb,currentColor 14%,transparent)}
+.cat td:first-child{white-space:normal}.cat td .m{display:block;font-size:12px;color:var(--mut)}.cat tr.clk{cursor:pointer}.cat tr.clk:hover td{background:var(--soft)}.cat .pa .m{font-size:13px}.cam tr.cag td{background:var(--soft)}
+.cahd{display:flex;flex-direction:column;gap:12px;align-items:flex-start;margin-bottom:6px}.cahd h3{margin:0;font-size:22px}.cahd .m{color:var(--mut);font-size:14px}.cahd a{color:inherit}.caback{border:1px solid var(--rule);background:var(--panel);color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;min-height:38px}
+.caver{margin-top:14px;border-left:5px solid var(--green)!important}.caver.bad{border-left-color:var(--red)!important}.caver p{margin:0;max-width:80ch}
+.cab{display:grid;grid-template-columns:minmax(150px,1fr) minmax(120px,2fr) 60px;gap:14px;align-items:center;padding:10px 0;border-top:1px solid var(--rule)}.cabl .m{display:block;font-size:13px;color:var(--mut)}.cabt{position:relative;height:14px;background:linear-gradient(var(--mut),var(--mut)) 50% 0/1px 100% no-repeat}.cabt i{position:absolute;top:0;height:100%}.cabt .dn{right:50%;background:var(--red);border-radius:4px 0 0 4px}.cabt .up{left:50%;background:var(--green);border-radius:0 4px 4px 0}.cabv{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.cal{margin:0;padding:0;list-style:none;counter-reset:c}.cal li{counter-increment:c;position:relative;padding:14px 0 14px 40px;border-top:1px solid var(--rule)}.cal li:before{content:counter(c);position:absolute;left:0;top:15px;width:26px;height:26px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-weight:700;font-size:14px}.cal p{margin:4px 0 0;max-width:80ch}.cal a{display:inline-block;margin-top:6px;color:var(--teal);font-weight:600;text-decoration:none}.cat1{display:flex;gap:10px;align-items:center;margin-bottom:4px}.cat1 .m{font-size:13px;color:var(--mut)}
+.catag{font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;border:1px solid var(--rule)}.catag.t-f{background:var(--ink);color:var(--bg);border-color:var(--ink)}.catag.t-p{color:var(--p-warn);border-color:currentColor}.catag.t-g{border-style:dashed;color:var(--mut);border-color:currentColor}
+.cachs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.cach{margin:0;position:relative}.cach figcaption{display:flex;justify-content:space-between;gap:10px;font-weight:600;font-size:14px}.cach figcaption .m{font-weight:400;color:var(--mut);font-size:13px}.cach svg{display:block;width:100%;height:auto;touch-action:pan-y}.cach path{fill:none;stroke:var(--acc2);stroke-width:2;stroke-linejoin:round}.cach circle{fill:var(--acc2);stroke:var(--panel);stroke-width:2}.cach text{fill:var(--mut);font-size:12px}.cach .cax{stroke:var(--rule)}.cach .cxh{stroke:var(--mut);stroke-dasharray:3 3}.cb0{fill:color-mix(in srgb,var(--mut) 16%,transparent)}.cb1{fill:color-mix(in srgb,var(--teal) 20%,transparent)}.catip{position:absolute;top:22px;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:8px;padding:4px 8px;font-size:12.5px;white-space:nowrap}.cak{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 6px 0 10px;vertical-align:-1px}.cak.k0{background:color-mix(in srgb,var(--mut) 30%,transparent)}.cak.k1{background:color-mix(in srgb,var(--teal) 40%,transparent)}
+.cath{display:grid;gap:10px}.cath .m{display:block;color:var(--mut);font-size:13.5px}
+@media(max-width:760px){.cachs{grid-template-columns:minmax(0,1fr)}.cab{grid-template-columns:minmax(0,1fr) 54px;gap:6px 10px}.cabt{grid-column:1/-1;grid-row:2}.stx{padding:4px 8px;font-size:12px}}
 .pp-bad{color:var(--p-bad)!important}.pp-ok{color:var(--p-ok)!important}.pp-warn{color:var(--p-warn)!important}
 .ppst{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--rule);border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;white-space:nowrap}
 .ppt td:first-child{min-width:190px;max-width:270px;white-space:normal}.ppt td .m,.ppt th .m{display:block;font-size:12px;color:var(--mut);white-space:normal;font-weight:400}.ppt tr.tot td{font-weight:700;background:var(--soft)!important}.ppt td{white-space:nowrap}
