@@ -527,7 +527,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <button type="button" class="save" id="bc-pdf">Скачать этикетки PDF</button><button type="button" class="xlsbtn nokz" id="bc-xls" hidden>Excel со списком</button><span class="note" id="bc-st" style="margin:0"></span></div>
   <div class="bcreq" id="bc-req">
     <div class="bcreqv" id="bc-reqv"><div><b>Реквизиты на этикетке</b><span class="m" id="bc-req-s"></span></div><button type="button" class="lnk" id="bc-req-edit">Изменить</button></div>
-    <div id="bc-reqe" hidden><div class="bcreqf"><label>Продавец (из кабинета WB)<input id="bc-seller" maxlength="120" placeholder="ИП Фамилия Имя Отчество"></label><label>Адрес поставщика (WB его не отдаёт — впишите один раз)<input id="bc-addr" maxlength="300" placeholder="район, село, улица, дом"></label><input id="bc-country" type="hidden" value="Кыргызстан"><button type="button" class="save" id="bc-req-save">Сохранить</button><button type="button" class="lnk" id="bc-req-cancel">Отмена</button><span class="note" id="bc-req-st" style="margin:0"></span></div>
+    <div id="bc-reqe" hidden><div class="bcreqf"><label>Продавец (из кабинета WB)<input id="bc-seller" maxlength="120" placeholder="ИП Фамилия И. О."></label><label>Адрес поставщика (WB его не отдаёт — впишите один раз)<input id="bc-addr" maxlength="300" placeholder="район, село, улица, дом"></label><input id="bc-country" type="hidden" value="Кыргызстан"><button type="button" class="save" id="bc-req-save">Сохранить</button><button type="button" class="lnk" id="bc-req-cancel">Отмена</button><span class="note" id="bc-req-st" style="margin:0"></span></div>
     <p class="note" style="margin:6px 0 0">Продавец (ИП) — из кабинета WB, страна — Кыргызстан. Категория, цвет, состав и бренд — из карточки WB, дата производства — день скачивания этикеток. Сохранённые реквизиты подставляются во все этикетки.</p></div>
   </div>
   <div class="bcview"><div class="bcleft">
@@ -2227,6 +2227,22 @@ function fillPdfPer() {
 }
 const pdfSz = new Map(); // размеры для детального PDF: ключ cab|from|to
 function pdfSzRange(spec) { const wks = data.weeks.filter(x => x.cabinet_id === sel.cab).map(x => String(x.period_from).slice(0, 10)).sort(), wk = spec.wk.map(x => String(x).slice(0, 10)).sort(), last = wk[wk.length - 1], w4 = wks.filter(x => x <= last).slice(-4); return { from: [wk[0], w4[0]].filter(Boolean).sort()[0], to: last }; }
+// детализация для PDF: штрафы, компенсации WB, операционные расходы — только если они есть (Эка, 2026-12-23)
+const pdfCompKey = spec => { const wk = spec.wk.map(x => String(x).slice(0, 10)).sort(); return sel.cab + "|" + wk[0] + "|" + wk.at(-1); };
+function pdfDetails(spec, wkSet) {
+  const grp = (rows, key, val) => { const m = new Map(); for (const r of rows) { const k = key(r) || "Без описания", o = m.get(k) || { t: k, n: 0, s: 0 }; o.n++; o.s += N(val(r)); m.set(k, o); } return [...m.values()].sort((a, b) => Math.abs(b.s) - Math.abs(a.s)); };
+  const box = (title, total, items, cnt) => { if (!items.length) return ""; const top = items.slice(0, 5), rest = items.slice(5), rs = rest.reduce((t, x) => t + x.s, 0);
+    return `<div class="dt"><h3>${title}</h3><table>${top.map(x => `<tr><td>${esc(x.t)}${cnt && x.n > 1 ? ` <small>× ${x.n}</small>` : ""}</td><td>${fmt(x.s)}</td></tr>`).join("")}${rest.length ? `<tr><td>Прочее (${rest.length})</td><td>${fmt(rs)}</td></tr>` : ""}<tr class="t"><td>Итого</td><td>${fmt(total)}</td></tr></table></div>`; };
+  const w = spec.w, out = [];
+  if (N(w.penalties)) { const pr = (data.penrows || []).filter(p => p.cabinet_id === sel.cab && wkSet.has(String(p.wk).slice(0, 10)));
+    const src = pr.length ? pr : (data.penalties || []).filter(p => p.cabinet_id === sel.cab && wkSet.has(String(p.wk).slice(0, 10)));
+    out.push(box("Штрафы", w.penalties, grp(src, r => r.reason, r => r.s), true)); }
+  if (N(w.compensations)) { const cr = compCache.get(pdfCompKey(spec)); if (Array.isArray(cr)) out.push(box("Компенсации WB", w.compensations, grp(cr, r => r.op + (r.defect ? " · брак" : ""), r => r.s), true)); }
+  if (N(w.opex)) { const OPK2 = { buyouts: "Выкупы", bloggers: "Блогеры", ads_internal: "Доп. расход на внутреннюю РК" };
+    const m = {}; for (const o of (data.opex || []).filter(o => o.cabinet_id === sel.cab && wkSet.has(String(o.wk).slice(0, 10)))) m[o.kind] = N(m[o.kind]) + N(o.amount);
+    out.push(box("Операционные расходы", w.opex, Object.entries(m).filter(([, v]) => v).map(([k, v]) => ({ t: OPK2[k] || k, n: 1, s: v })), false)); }
+  const html = out.filter(Boolean).join(""); return html ? `<div class="dets"><h2 class="h2s">Детализация</h2><div class="dtg">${html}</div></div>` : "";
+}
 function reportPages(detail = false) {
   const spec = reportSpec(); if (!spec || !spec.w) return null;
   const { w, prev } = spec, wkSet = new Set(spec.wk.map(x => String(x).slice(0, 10))), pkSet = new Set(spec.pk.map(x => String(x).slice(0, 10)));
@@ -2257,6 +2273,7 @@ function reportPages(detail = false) {
   pages.push(`<div>${head()}<h2>${spec.title}</h2><p class="sub2">${esc(brand)} · ${per}${prev ? ` · сравнение с ${dd(prev.period_from)} — ${dd(prev.period_to)}` : ""} · сформирован ${now} по Бишкеку</p>
     <div class="k6 k6c">${[["Выручка", fmt(R) + " сом", ch(R, prev?.revenue)], ["Чистая прибыль", fmt(w.net_profit) + " сом", ch(w.net_profit, prev?.net_profit)], ["К выводу", fmt(w.to_pay) + " сом", ch(w.to_pay, prev?.to_pay)], ["Маржинальность", pf(margin), ch(margin, pm, false, true)], ["Продажи", fmt(w.sales_qty) + " шт.", ch(w.sales_qty, prev?.sales_qty)], ["Выкуп", pf(N(w.buyout_pct)), ch(N(w.buyout_pct), prev ? N(prev.buyout_pct) : null, false, true)]].map(([l, v, c]) => `<div><span>${l}</span><b>${v}</b>${c}</div>`).join("")}</div>
     <div class="wfc">${wf}</div>
+    ${pdfDetails(spec, wkSet)}
     ${foot()}</div>`);
   if (!prods.length) { pages.push(`<div>${head()}<h2 class="h2s">Артикулы</h2><p class="sub2">Данные по артикулам не загрузились из базы. Нажмите «Обновить» на сайте и скачайте отчёт ещё раз.</p>${foot()}</div>`); }
   else {
@@ -2339,6 +2356,8 @@ async function runPdf(detail) {
   if (detail) { const spec = reportSpec(); if (spec && spec.w) { const r = pdfSzRange(spec), key = sel.cab + "|" + r.from + "|" + r.to;
     if (!Array.isArray(pdfSz.get(key))) { st.textContent = "Загружаю размеры…";
       try { const x0 = await api("product_sizes", { cab: sel.cab, from: r.from, to: r.to }); let x = Array.isArray(x0) ? x0 : x0?.rows; if (typeof x === "string") x = JSON.parse(x); pdfSz.set(key, x || []); } catch (e) { st.textContent = "Размеры не загрузились, отчёт будет без них"; } } } }
+  { const spec = reportSpec(); if (spec && spec.w && N(spec.w.compensations) && !Array.isArray(compCache.get(pdfCompKey(spec)))) { st.textContent = "Загружаю компенсации…"; const [, f, t] = pdfCompKey(spec).split("|");
+    try { const r = await api("compensations", { cab: sel.cab, from: f, to: t }); let x = Array.isArray(r) ? r : r?.rows; if (typeof x === "string") x = JSON.parse(x); compCache.set(pdfCompKey(spec), x || []); } catch (e) {} } }
   const rep = reportPages(detail); if (!rep) { btn.disabled = false; return; }
   st.textContent = "Готовлю PDF…";
   let host;
@@ -2457,7 +2476,8 @@ function fullReportPages() {
     `<section class="sc todo"><h3>Что сделать на этой неделе</h3>${todo.length ? `<ol>${todo.slice(0, 7).map(x => `<li>${x}</li>`).join("")}</ol>` : "<p>Критичных задач нет — держите текущий курс.</p>"}</section>`);
   return { pages: [base.pages[0], p2, p3, p4, p5], name: `TOPSELL отчёт руководителю ${dd(w.period_from)}-${dd(w.period_to)} ${cabo.name || ""}.pdf`.replace(/[^\p{L}\p{N} ._-]/gu, "") };
 }
-const PDF_CSS2 = `.rp .acts{margin-top:18px}.rp .acts .sub2{margin:2px 0 8px}.rp table.rcp{border-collapse:separate;border-spacing:0;width:100%;font-size:10.5px}.rp table.rcp th{padding:7px 8px;font-size:10px;text-align:center;font-weight:700;line-height:1.2}.rp table.rcp th.h1{background:#0a3d3f!important;color:#fff!important}.rp table.rcp th.h2{background:#f6e3a1!important;color:#1a1405!important}.rp table.rcp th.h3{background:#dcb046!important;color:#1a1405!important}.rp table.rcp th:first-child{border-top-left-radius:8px}.rp table.rcp th:last-child{border-top-right-radius:8px}.rp table.rcp td{padding:4px 8px;border-bottom:1px solid #eef0f2;text-align:right;white-space:nowrap}.rp table.rcp td:first-child{text-align:left}.rp table.rcp td:nth-child(2){text-align:center;color:#66707c}.rp table.rcp td.pay{background:#fdf6e0;font-weight:600}.rp table.rcp td.neg{color:#c62828;font-weight:700}.rp table.rcp tr.tot td{font-weight:800;border-top:2px solid #0a3d3f;background:#f8f9fa}
+const PDF_CSS2 = `.rp .dets{margin-top:16px}.rp .dtg{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:6px}.rp .dt{border:1px solid #e4e8ec;border-radius:10px;padding:8px 10px}.rp .dt h3{font-size:11px;margin:0 0 4px;color:#0a6b6f;text-transform:uppercase;letter-spacing:.04em}.rp .dt table{width:100%;border-collapse:collapse;font-size:10px}.rp .dt td{padding:3px 0;border-bottom:1px solid #f1f3f5;vertical-align:top}.rp .dt td:last-child{text-align:right;white-space:nowrap;padding-left:8px;font-weight:600}.rp .dt small{color:#66707c;font-size:9px}.rp .dt tr.t td{font-weight:800;border-bottom:0;border-top:1.5px solid #0a3d3f}
+.rp .acts{margin-top:18px}.rp .acts .sub2{margin:2px 0 8px}.rp table.rcp{border-collapse:separate;border-spacing:0;width:100%;font-size:10.5px}.rp table.rcp th{padding:7px 8px;font-size:10px;text-align:center;font-weight:700;line-height:1.2}.rp table.rcp th.h1{background:#0a3d3f!important;color:#fff!important}.rp table.rcp th.h2{background:#f6e3a1!important;color:#1a1405!important}.rp table.rcp th.h3{background:#dcb046!important;color:#1a1405!important}.rp table.rcp th:first-child{border-top-left-radius:8px}.rp table.rcp th:last-child{border-top-right-radius:8px}.rp table.rcp td{padding:4px 8px;border-bottom:1px solid #eef0f2;text-align:right;white-space:nowrap}.rp table.rcp td:first-child{text-align:left}.rp table.rcp td:nth-child(2){text-align:center;color:#66707c}.rp table.rcp td.pay{background:#fdf6e0;font-weight:600}.rp table.rcp td.neg{color:#c62828;font-weight:700}.rp table.rcp tr.tot td{font-weight:800;border-top:2px solid #0a3d3f;background:#f8f9fa}
 .rp h2{font-size:22px;margin:0 0 4px}.rp .sc{margin-top:14px}.rp .sc h3{font-size:14px;margin:0 0 8px;color:#0a6b6f;text-transform:uppercase;letter-spacing:.04em}
 .rp .k4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rp .k4>div{border:1px solid #e4e8ec;border-radius:10px;padding:9px 11px}.rp .k4 span{display:block;font-size:10px;color:#66707c}.rp .k4 b{display:block;font-size:16px;margin:3px 0 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rp .k4 small{font-size:10px;color:#66707c}.rp .k4 em{font-style:normal;font-weight:600;font-size:10px}
 .rp .bl{margin:8px 0 0;padding-left:16px;font-size:11.5px;line-height:1.45}.rp .bl li{margin:3px 0}.rp .mt{margin-top:10px;font-size:10.5px}.rp .mt td,.rp .mt th{padding:5px 6px}
@@ -4040,8 +4060,9 @@ function actPdfHtml(upto) {
     `<tr class="tot"><td><b>Итого</b></td><td>${rows.length} отч.</td><td>${fmt(t.total)}</td><td>${fmt(t.wbt)}</td><td>${fmt(t.pay)}</td></tr></tbody></table></div>`;
 }
 // если акт не помещается на последней странице — переносим его на отдельную страницу
-function placeAct(host) {
-  const a = host.querySelector(".acts"); if (!a) return;
+function placeAct(host) { for (const c of [".dets", ".acts"]) placeBlock(host, c); }
+function placeBlock(host, cls) {
+  const a = host.querySelector(cls); if (!a) return;
   const pg = a.parentElement, bottom = a.getBoundingClientRect().bottom - pg.getBoundingClientRect().top;
   if (bottom <= 1040) return;
   const np = document.createElement("div"); const ph = pg.querySelector(".ph"), pf = pg.querySelector(".pf");
