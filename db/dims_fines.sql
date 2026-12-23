@@ -36,6 +36,19 @@ with w as (
 )
 select cabinet_id, nm_id, a, b, ord, buy, canc, fq, fs, nq, ns, wait, ws, round(ws * buy / nullif(buy + canc, 0), 2) we from g;
 
+-- Когда габариты в карточке исправили: были меньше последнего замера WB больше чем на 10 %, стали не меньше.
+alter table public.products add column if not exists dims_fixed_at timestamptz;
+create or replace function public.mark_dims_fixed() returns trigger language plpgsql set search_path = public as $$
+declare v numeric; o numeric := old.dim_length * old.dim_width * old.dim_height / 1000.0; n numeric := new.dim_length * new.dim_width * new.dim_height / 1000.0;
+begin
+  select volume into v from wb_measurements where cabinet_id = new.cabinet_id and nm_id = new.nm_id order by dt desc limit 1;
+  if v > 0 and o < v * 0.9 and n >= v * 0.9 then new.dims_fixed_at := now(); end if;
+  return new;
+end $$;
+drop trigger if exists products_dims_fixed on public.products;
+create trigger products_dims_fixed before update of dim_length, dim_width, dim_height on public.products for each row
+  when ((old.dim_length, old.dim_width, old.dim_height) is distinct from (new.dim_length, new.dim_width, new.dim_height)) execute function public.mark_dims_fixed();
+
 create or replace view public.dims_check with (security_invoker = true) as
 with m as (
   select distinct on (cabinet_id, nm_id) cabinet_id, nm_id, dt, length, width, height, volume, photo_urls from wb_measurements order by cabinet_id, nm_id, dt desc
@@ -50,7 +63,7 @@ select p.cabinet_id, p.nm_id, p.vendor_code, p.title, p.subject, p.dim_length, p
   round(p.dim_length * p.dim_width * p.dim_height / 1000.0, 3) as card_volume, m.dt as measured_at, m.length as m_length, m.width as m_width, m.height as m_height, m.volume as m_volume, m.photo_urls as m_photos,
   case when m.volume is null or p.dim_length is null then null::numeric else round((p.dim_length * p.dim_width * p.dim_height / 1000.0 - m.volume) / nullif(m.volume, 0) * 100, 1) end as diff_pct,
   pf.p as penalty, pen.last_penalty,
-  case when df.nm_id is null and pen.p is null then null else jsonb_build_object('old', pen.p, 'a', df.a, 'b', df.b, 'ord', df.ord, 'buy', df.buy, 'canc', df.canc, 'fq', df.fq, 'fs', df.fs, 'nq', df.nq, 'ns', df.ns, 'wait', df.wait, 'ws', df.ws, 'we', df.we) end as fines
+  case when df.nm_id is null and pen.p is null and p.dims_fixed_at is null then null else jsonb_build_object('fx', p.dims_fixed_at::date, 'old', pen.p, 'a', df.a, 'b', df.b, 'ord', df.ord, 'buy', df.buy, 'canc', df.canc, 'fq', df.fq, 'fs', df.fs, 'nq', df.nq, 'ns', df.ns, 'wait', df.wait, 'ws', df.ws, 'we', df.we) end as fines
 from products p
   left join m on m.cabinet_id = p.cabinet_id and m.nm_id = p.nm_id
   left join pen on pen.cabinet_id = p.cabinet_id and pen.nm_id = p.nm_id
