@@ -2565,7 +2565,9 @@ $("prc-file").addEventListener("change", async e => {
       prcRows.push({ nm_id: String(p.nm_id), vendor_code: p.vendor_code, title: p.title, old, price: Math.round(price * 100) / 100 });
     }
     prcFile = f.name;
-    $("prc-date").value = todayIso();
+    // первая загрузка цен в кабинет: действуют с 1 января (или с начала истории, если она раньше), чтобы прошлые недели не остались без себестоимости
+    const firstPrc = ![...byNm.values()].some(p => p.price != null), jan1 = todayIso().slice(0, 4) + "-01-01";
+    $("prc-date").value = firstPrc ? [jan1, ...(data.weeks || []).filter(w => w.cabinet_id === sel.cab).map(w => String(w.period_from).slice(0, 10))].sort()[0] : todayIso();
     $("prc-sum").textContent = `Файл «${f.name}»: изменится ${prcRows.length}, без изменений ${same}, пустых ${empty}${unknown.length ? `, не найдено в кабинете ${unknown.length} (${unknown.slice(0, 6).join(", ")}${unknown.length > 6 ? "…" : ""})` : ""}.`;
     $("prc-table").innerHTML = prcRows.length ? `<thead><tr><th>Артикул</th><th>Было</th><th>Станет</th><th>Изменение</th></tr></thead><tbody>${prcRows.map(r => `<tr><td><span class="t">${esc(r.vendor_code)}</span><span class="m">${esc(r.title || "")} · WB ${esc(r.nm_id)}</span></td><td>${r.old == null ? "нет цены" : fmt(r.old)}</td><td><b>${fmt(r.price)}</b></td><td>${r.old == null ? "новая" : `<span class="${r.price > r.old ? "neg" : "pos"}">${r.price > r.old ? "+" : "−"}${fmt(Math.abs(r.price - r.old))}</span>`}</td></tr>`).join("")}</tbody>` : "";
     $("prc-save").disabled = !prcRows.length; st.textContent = prcRows.length ? "Проверьте и нажмите «Сохранить цены»." : "Менять нечего.";
