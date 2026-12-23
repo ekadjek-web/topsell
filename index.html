@@ -193,7 +193,7 @@ tr.res td{font-weight:700;border-top:2px solid var(--ink)}
   <p class="sub">Сколько остаётся с одной продажи по текущей цене. <span class="lg2 c1"></span> расходы на штуку · <span class="lg2 c2"></span> прибыль · <span class="lg2 c3"></span> 30% ⚠ — доставок за 4 недели не было, выкуп взят по умолчанию. Ставки и тарифы — в калькуляторе ниже, они общие для таблицы.</p>
   <div class="tools"><label>Поиск<input type="search" id="ut-q" placeholder="Поиск по артикулу продавца"></label><label>Категория<select id="ut-cat"><option value="">Все категории</option></select></label><button type="button" class="btn2" id="ut-reset">Сбросить</button></div>
   <div class="tblwrap utwrap"><table class="num ut" id="ut-table"></table></div>
-  <p class="note">Цена — последняя цена продажи по заказам (после скидки продавца). Литры — замер склада WB, если он был, иначе из карточки; красным — замер больше карточки. Выкуп — продажи ÷ доставки за 4 недели. Логистика — доставка ÷ выкуп + возврат невыкупа × (1 − выкуп) ÷ выкуп. Нажмите на строку — артикул откроется в калькуляторе.<br>Мелкая строка «факт» — фактическое значение на одну продажу за последние 4 недели по отчётам WB. Подсветка расходов: выше плана — красным, ниже — зелёным (сравнение в сомах). Цена, прибыль и маржа: ниже плана — красным, выше — зелёным. «факт*» в комиссии — вместе с эквайрингом, так WB отдаёт в отчёте. Если WB списал хранение одной суммой на кабинет, факта по хранению нет.</p>
+  <p class="note">Цена — текущая цена WB после скидки продавца, переведённая из рублей в сомы по курсу WB из последнего отчёта (мелко — в рублях). Все суммы в таблице — в сомах. Литры — замер склада WB, если он был, иначе из карточки; красным — замер больше карточки. Выкуп — продажи ÷ доставки за 4 недели. Логистика — доставка ÷ выкуп + возврат невыкупа × (1 − выкуп) ÷ выкуп. Нажмите на строку — артикул откроется в калькуляторе.<br>Мелкая строка «факт» — фактическое значение на одну продажу за последние 4 недели по отчётам WB. Подсветка расходов: выше плана — красным, ниже — зелёным (сравнение в сомах). Цена, прибыль и маржа: ниже плана — красным, выше — зелёным. «факт*» в комиссии — вместе с эквайрингом, так WB отдаёт в отчёте. Если WB списал хранение одной суммой на кабинет, факта по хранению нет.</p>
 
   <div class="card ucalc" id="ucalc">
     <div class="uch"><h2><button type="button" class="fold" id="u-fold" aria-expanded="false"><span class="fch">▸</span> Калькулятор</button></h2><select id="u-art"><option value="">— новый товар —</option></select></div>
@@ -587,7 +587,7 @@ const PROJECT = "ureaipxdeyocfjckstfb";
 const CAB = "213d7a72-2a06-4470-9fa6-83378d9a99bc";
 // Снимок 8 недель от 18.12.2026 21:50 — показывается, пока страница не получила живые данные из базы
 const W = (a) => ({ cabinet_id: CAB, period_from: a[0], period_to: a[1], revenue: a[2], sales_qty: a[3], deliveries_qty: a[4], buyout_pct: a[5], tax_base: a[6], to_pay: a[7], compensations: a[8], mp_expenses: a[9], commission_acq: a[10], logistics: a[11], logistics_sales: a[12], logistics_cancel: a[13], logistics_returns: a[14], storage: a[15], acceptance: 0, penalties: a[16], deductions: a[17], cogs: a[18], tax: a[19], opex: 0, net_profit: a[20] });
-const SNAPSHOT = { at: "—", comp: { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: [], fbk: [], mseason: [], shipwh: [], ordregd: [], ordreg: [], salesnm: [], salesw: [], splan: [], adnm: [], adverts: [], adclusters: [], adlimit: [], addecisions: [], opex: [], stock_at: [], cabinets: [], weeks: [], pulse: [], products: [], sizes: [], signals: [], penalties: [], penrows: [], uprice: [], supplies: [], recon: [], sgoods: [], appeals: [], tglinks: [], photos: {}, ads: [], hourly: [], lost: [], prices: [], dims: [], deductions: [], inwork: [], sorders: [], bcodes: [], bcart: [], blabel: [], adgoods: [] };
+const SNAPSHOT = { at: "—", comp: { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: [], fbk: [], mseason: [], shipwh: [], ordregd: [], ordreg: [], salesnm: [], salesw: [], splan: [], adnm: [], adverts: [], adclusters: [], adlimit: [], addecisions: [], opex: [], stock_at: [], cabinets: [], weeks: [], pulse: [], products: [], sizes: [], signals: [], penalties: [], penrows: [], uprice: [], fx: [], supplies: [], recon: [], sgoods: [], appeals: [], tglinks: [], photos: {}, ads: [], hourly: [], lost: [], prices: [], dims: [], deductions: [], inwork: [], sorders: [], bcodes: [], bcart: [], blabel: [], adgoods: [] };
 
 const $ = id => document.getElementById(id);
 const N = v => Number(v) || 0;
@@ -3532,9 +3532,12 @@ const uv = id => { const v = $(id).value; return v === "" ? NaN : Number(String(
 const uNum = (v, d) => isNaN(v) ? d : v;
 const R = () => sel.urate;
 // единая формула юнитки
+// цены WB — в рублях, отчёты WB, себестоимость и расходы — в сомах: цену переводим в сомы по курсу WB из последнего отчёта
+const fxOf = () => { const f = (data.fx || []).find(x => x && x.cabinet_id === sel.cab); return f && N(f.rate) > 0 ? f : null; };
+const fxRate = () => N(fxOf()?.rate) || 1;
 function unitCalc(o) {
   const r = Object.assign({}, R(), o.rate || {});
-  const P = o.price * (1 - (o.disc || 0) / 100), V = Math.max(0, o.vol || 0), b = Math.min(1, Math.max(0.01, (o.buy || 30) / 100));
+  const fx = o.fx || 1, P = o.price * (1 - (o.disc || 0) / 100) * fx, V = Math.max(0, o.vol || 0), b = Math.min(1, Math.max(0.01, (o.buy || 30) / 100));
   const ext = Math.max(0, V - 1);
   const deliv = r.l1 + r.l2 * ext, ret = r.ret;   // возврат невыкупа — фиксированно за штуку
   const logist = deliv / b + ret * (1 - b) / b;
@@ -3542,7 +3545,7 @@ function unitCalc(o) {
   const com = P * r.com / 100, acq = P * r.acq / 100, ads = P * r.ads / 100, tax = P * (1 - r.spp / 100) * r.tax / 100, cost = o.cost || 0;
   const profit = Math.round(P) - [com, acq, logist, stor, cost, ads, tax].reduce((t, v) => t + Math.round(v), 0);   // как в юнитке: каждая статья округляется до сома
   const k = 1 - (r.com + r.acq + r.ads) / 100 - (1 - r.spp / 100) * r.tax / 100, fix = logist + stor + cost, d = 1 - (o.disc || 0) / 100;
-  const be = k > 0 ? fix / k / d : NaN, tm = (o.tm || 0) / 100, tgt = k - tm > 0 ? fix / (k - tm) / d : NaN;
+  const be = k > 0 ? fix / k / d / fx : NaN, tm = (o.tm || 0) / 100, tgt = k - tm > 0 ? fix / (k - tm) / d / fx : NaN;   // безубыточная и целевая цена до скидки — в рублях, как в WB
   return { P, deliv, ret, logist, stor, com, acq, ads, tax, cost, profit, margin: P ? profit / P : 0, roi: cost ? profit / cost : NaN, be, tgt };
 }
 const sppOf = nm => (data.sppnm || []).find(x => x.cabinet_id === sel.cab && String(x.nm) === String(nm));
@@ -3557,8 +3560,8 @@ function unitRows() {
     const d = dim[u.nm_id] || {}, c = cost[u.nm_id] || {}, f = fact[u.nm_id] || { sq: 0, dq: 0 };
     const mv = N(d.m_volume), cv = N(d.card_volume), vol = mv > 0 ? mv : cv, vsrc = mv > 0 ? "замер склада" : cv > 0 ? "карточка" : "нет данных";
     const buy = f.dq > 0 ? Math.min(100, f.sq / f.dq * 100) : 30;
-    const sp = sppOf(u.nm_id), x = unitCalc({ price: N(u.price), vol, buy, cost: c.price != null ? N(c.price) : 0, rate: sp ? { spp: N(sp.spp) } : {} });
-    out.push({ nm: u.nm_id, vc: u.vendor_code || c.vendor_code || d.vendor_code || u.nm_id, subj: c.subject || d.subject || "—", price: N(u.price), base: u.base_price != null ? N(u.base_price) : null, disc: u.disc != null ? N(u.disc) : null, vol, vsrc, big: mv > 0 && cv > 0 && mv > cv * 1.05,
+    const sp = sppOf(u.nm_id), x = unitCalc({ price: N(u.price), fx: fxRate(), vol, buy, cost: c.price != null ? N(c.price) : 0, rate: sp ? { spp: N(sp.spp) } : {} });
+    out.push({ nm: u.nm_id, vc: u.vendor_code || c.vendor_code || d.vendor_code || u.nm_id, subj: c.subject || d.subject || "—", price: N(u.price), priceK: N(u.price) * fxRate(), base: u.base_price != null ? N(u.base_price) : null, disc: u.disc != null ? N(u.disc) : null, vol, vsrc, big: mv > 0 && cv > 0 && mv > cv * 1.05,
       buy, bdef: !(f.dq > 0), spp: sp ? N(sp.spp) : null, sq: f.sq, dq: f.dq, noCost: c.price == null, ...x,
       fact: f.sq > 0 ? { price: f.rev / f.sq, comacq: f.com / f.sq, logist: f.lg / f.sq, stor: f.ow / f.sq, cost: f.cogs / f.sq, ads: f.ads / f.sq, tax: f.tax / f.sq, profit: f.np / f.sq, margin: f.rev ? f.np / f.rev : 0 } : null });
   }
@@ -3577,9 +3580,9 @@ function renderUnitTable() {
     return `<small class="fct ${bad ? "bad" : good ? "good" : ""}">${txt || "факт " + fmt(fv)}</small>`; };
   const dp = (fv, fP, pv, P, label) => fv == null ? "" : dv(fv, pv, true, `${label || "факт"} ${fmt(fv)}`);
   const ex = (v, P, fv) => `<td class="ex">${fmt(v)}${pc(v, P)}${fv === undefined ? "" : fv === null ? "" : dv(fv, v, true)}</td>`;
-  $("ut-table").innerHTML = `<thead><tr><th>Артикул</th><th>Предмет</th><th>Цена</th><th>Литры</th><th>Выкуп</th>` +
+  $("ut-table").innerHTML = `<thead><tr><th>Артикул</th><th>Предмет</th><th>Цена, сом</th><th>Литры</th><th>Выкуп</th>` +
     ["Комиссия", "Эквайринг", "Логистика", "Хранение", "Себестоимость", "Реклама", "Налог"].map(h => `<th class="ex">${h}<small>% от цены</small></th>`).join("") + `<th class="pr">Прибыль/шт</th><th class="pr">Маржа</th></tr></thead><tbody>` +
-    (list.length ? list.map(r => `<tr class="clk" data-nm="${r.nm}" tabindex="0" title="Открыть в калькуляторе"><td><b>${esc(r.vc)}</b>${r.noCost ? `<span class="m warn">нет себестоимости</span>` : ""}</td><td>${esc(r.subj)}</td><td>${fmt(r.price)}${r.fact ? dv(r.fact.price, r.price, false) : ""}</td>
+    (list.length ? list.map(r => `<tr class="clk" data-nm="${r.nm}" tabindex="0" title="Открыть в калькуляторе"><td><b>${esc(r.vc)}</b>${r.noCost ? `<span class="m warn">нет себестоимости</span>` : ""}</td><td>${esc(r.subj)}</td><td>${fmt(r.priceK)}<small>${fmt(r.price)} ₽</small>${r.fact ? dv(r.fact.price, r.priceK, false) : ""}</td>
       <td${r.big ? ' class="neg"' : ""}>${r.vol ? String(Math.round(r.vol * 100) / 100).replace(".", ",") : "—"}<small>${r.vsrc}</small></td>
       <td class="${r.bdef ? "bdef" : ""}">${r.bdef ? "30% ⚠" : pf(r.buy)}<small>${r.bdef ? "нет доставок" : `${fmt(r.sq)} из ${fmt(r.dq)} дост.`}</small></td>
       <td class="ex">${fmt(r.com)}${pc(r.com, r.P)}${r.fact ? dp(r.fact.comacq, r.fact.price, r.com + r.acq, r.P, "факт*") : ""}</td>${ex(r.acq, r.P)}
@@ -3665,17 +3668,18 @@ function calcUnit() {
   $("u-aspp").placeholder = `как в ставках: ${String(N(R().spp)).replace(".", ",")}`;
   uWbNote();
   if (isNaN(price) || price <= 0) { $("u-pdisc").value = ""; $("u-pspp").value = ""; box.innerHTML = `<p class="note" style="margin:0">Введите цену до скидки — или выберите артикул.</p>`; return; }
-  const x = unitCalc({ price, disc: uNum(uv("u-disc"), 0), vol, buy: uNum(uv("u-buy"), 30), cost: uNum(uv("u-cost"), 0), tm: uNum(uv("u-tm"), 0), rate: { spp } });
-  const pS = x.P * (1 - spp / 100);
-  $("u-pspp").value = fmt(Math.round(pS)); $("u-pdisc").value = fmt(Math.round(x.P));
+  const fx = fxRate(), x = unitCalc({ price, fx, disc: uNum(uv("u-disc"), 0), vol, buy: uNum(uv("u-buy"), 30), cost: uNum(uv("u-cost"), 0), tm: uNum(uv("u-tm"), 0), rate: { spp } });
+  const pS = x.P * (1 - spp / 100), pR = price * (1 - uNum(uv("u-disc"), 0) / 100);
+  $("u-pspp").value = fmt(Math.round(pR * (1 - spp / 100))); $("u-pdisc").value = fmt(Math.round(pR));
   const P = x.P, mx = Math.max(P, 1);
   const line = (lab, v, cls) => `<div class="ubr ${cls || ""}"><span>${lab}</span><i><b style="width:${Math.min(100, Math.abs(v) / mx * 100)}%"></b></i><span>${cls === "tot" ? "" : cls === "all" ? "" : "−"}${fmt(Math.abs(v))}</span><span>${cls === "all" ? "" : pf(Math.abs(v) / P * 100)}</span></div>`;
-  box.innerHTML = `<div class="uk">Прибыль с продажи</div><div class="ubig ${x.profit < 0 ? "neg" : ""}">${fmt(x.profit)}</div>
+  box.innerHTML = `<div class="uk">Прибыль с продажи, сом</div><div class="ubig ${x.profit < 0 ? "neg" : ""}">${fmt(x.profit)}</div>
     <div class="usub">Маржа ${pf(x.margin * 100)}${isNaN(x.roi) ? "" : `, рентабельность ${pf(x.roi * 100)}`}</div>
-    <div class="u3"><div><span>Цена продажи</span><b>${fmt(P)}</b></div><div><span>Цена после СПП · покупатель платит</span><b>${fmt(Math.round(pS))}</b><span class="m">СПП ${pf(spp)}${sp && !isNaN(aspp) && Math.abs(N(sp.spp) - aspp) < 0.01 ? (sp.spp_now != null ? ` · сейчас, по ${sp.no} заказам за 3 дня${sp.spp21 != null ? ` (за 21 день было ${pf(N(sp.spp21))})` : ""}` : ` · факт за 21 день, ${sp.n} продаж`) : isNaN(aspp) ? " · из ставок" : ""}</span></div><div><span>Безубыточная цена до скидки</span><b>${isNaN(x.be) ? "—" : fmt(Math.ceil(x.be))}</b></div><div><span>Цена для целевой маржи</span><b>${isNaN(x.tgt) ? "—" : fmt(Math.ceil(x.tgt))}</b></div></div>
+    <div class="u3"><div><span>Цена продажи, сом</span><b>${fmt(P)}</b><span class="m">${fmt(Math.round(pR))} ₽ × ${String(fx).replace(".", ",")}</span></div><div><span>Цена после СПП · покупатель платит, сом</span><b>${fmt(Math.round(pS))}</b><span class="m">СПП ${pf(spp)}${sp && !isNaN(aspp) && Math.abs(N(sp.spp) - aspp) < 0.01 ? (sp.spp_now != null ? ` · сейчас, по ${sp.no} заказам за 3 дня${sp.spp21 != null ? ` (за 21 день было ${pf(N(sp.spp21))})` : ""}` : ` · факт за 21 день, ${sp.n} продаж`) : isNaN(aspp) ? " · из ставок" : ""}</span></div><div><span>Безубыточная цена до скидки, ₽</span><b>${isNaN(x.be) ? "—" : fmt(Math.ceil(x.be))}</b></div><div><span>Цена до скидки для целевой маржи, ₽</span><b>${isNaN(x.tgt) ? "—" : fmt(Math.ceil(x.tgt))}</b></div></div>
     <div class="ubars">${line("Цена продажи", P, "all")}${line("Комиссия WB", x.com)}${line("Эквайринг", x.acq)}${line("Логистика с учётом невыкупа", x.logist)}${line("Хранение", x.stor)}${line("Себестоимость", x.cost)}${line("Реклама", x.ads)}${line("Налог", x.tax)}
     <div class="ubr tot ${x.profit < 0 ? "neg" : ""}"><span>Прибыль</span><i><b style="width:${Math.min(100, Math.abs(x.profit) / mx * 100)}%"></b></i><span>${fmt(x.profit)}</span><span>${pf(x.margin * 100)}</span></div></div>
-    <p class="note" style="margin:14px 0 0">Доставка ${fmt(x.deliv)} ÷ выкуп + возврат ${fmt(x.ret)} × невыкуп ÷ выкуп = ${fmt(x.logist)} на одну продажу.</p>`;
+    <p class="note" style="margin:14px 0 0">Расходы и прибыль в сомах, как в отчётах WB. Цены WB в рублях переведены в сомы по курсу WB ${fxOf() ? `из отчёта за неделю с ${d2(fxOf().wk)}: 1 ₽ = ${String(fx).replace(".", ",")} сом` : "— курса пока нет, считаю 1 ₽ = 1 сом"}.</p>
+    <p class="note" style="margin:6px 0 0">Доставка ${fmt(x.deliv)} ÷ выкуп + возврат ${fmt(x.ret)} × невыкуп ÷ выкуп = ${fmt(x.logist)} на одну продажу.</p>`;
 }
 $("c-cat").addEventListener("change", renderControl);
 $("c-st").addEventListener("change", renderControl);
@@ -4726,7 +4730,7 @@ async function loadLive(cab = sel.cab) {
     if (sel.cab !== got) { sel.cab = got; sel.week = null; save(); }
     const oldPh = sw ? {} : data.photos || {};
     applyRole();
-    data = { comp: d.comp || { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: d.sppnm || [], fbk: d.fbk || [], mseason: d.mseason || [], shipwh: d.shipwh || [], ordregd: d.ordregd || [], ordreg: d.ordreg || [], salesnm: d.salesnm || [], salesw: d.salesw || [], splan: d.splan || [], adnm: d.adnm || [], adverts: d.adverts || [], adclusters: d.adclusters || [], adlimit: d.adlimit || [], addecisions: d.addecisions || [], opex: d.opex || [], stock_at: d.stock_at || [], cabinets: d.cabinets || [], weeks: d.weeks || [], pulse: d.pulse || [], products: d.products || [], sizes: d.sizes || [], signals: d.signals || [], penalties: d.penalties || [], penrows: d.penrows || [], uprice: d.uprice || [], supplies: d.supplies || [], recon: d.recon || [], sgoods: d.sgoods || [], appeals: d.appeals || [], tglinks: d.tglinks || [], photos: oldPh, ads: d.ads || [], hourly: d.hourly || [], lost: d.lost || [], prices: d.prices || [], dims: d.dims || [], deductions: d.deductions || [], inwork: d.inwork || [], sorders: d.sorders || [], bcodes: d.bcodes || [], bcart: d.bcart || [], blabel: d.blabel || [], adgoods: d.adgoods || [] };
+    data = { comp: d.comp || { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: d.sppnm || [], fbk: d.fbk || [], mseason: d.mseason || [], shipwh: d.shipwh || [], ordregd: d.ordregd || [], ordreg: d.ordreg || [], salesnm: d.salesnm || [], salesw: d.salesw || [], splan: d.splan || [], adnm: d.adnm || [], adverts: d.adverts || [], adclusters: d.adclusters || [], adlimit: d.adlimit || [], addecisions: d.addecisions || [], opex: d.opex || [], stock_at: d.stock_at || [], cabinets: d.cabinets || [], weeks: d.weeks || [], pulse: d.pulse || [], products: d.products || [], sizes: d.sizes || [], signals: d.signals || [], penalties: d.penalties || [], penrows: d.penrows || [], uprice: d.uprice || [], fx: d.fx || [], supplies: d.supplies || [], recon: d.recon || [], sgoods: d.sgoods || [], appeals: d.appeals || [], tglinks: d.tglinks || [], photos: oldPh, ads: d.ads || [], hourly: d.hourly || [], lost: d.lost || [], prices: d.prices || [], dims: d.dims || [], deductions: d.deductions || [], inwork: d.inwork || [], sorders: d.sorders || [], bcodes: d.bcodes || [], bcart: d.bcart || [], blabel: d.blabel || [], adgoods: d.adgoods || [] };
     live = true; setTimeout(presence, 1500);
     $("src").textContent = `Живые данные из базы TOPSELL, обновлено в ${new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}`;
     render();
