@@ -355,7 +355,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
   <h2><button type="button" class="fold" id="c-fold" aria-expanded="false" aria-controls="c-dbody"><span class="fch">▸</span>Габариты <span class="cnt" id="c-mcnt">0</span></button></h2>
   <div id="c-dbody" hidden>
   <p class="note" style="margin:-6px 0 12px">Если в карточке габариты меньше, чем намерил склад, WB штрафует за занижение. Если больше — вы переплачиваете за логистику: она считается от объёма в литрах.</p>
-  <div class="tools" id="c-dfil" style="margin:0 0 10px"><button type="button" class="lnk" id="c-reset" hidden style="align-self:center;order:3">Сбросить фильтр</button><label>Категория<select id="c-cat"><option value="">Все категории</option></select></label><label>Статус<select id="c-st"><option value="">Все</option><option>Занижены</option><option>Исправлены</option><option>Завышены</option><option>Совпадают</option><option>Не приняты WB</option><option>Не указаны</option><option>Нет замера</option></select></label></div>
+  <div class="tools" id="c-dfil" style="margin:0 0 10px"><button type="button" class="lnk" id="c-reset" hidden style="align-self:center;order:3">Сбросить фильтр</button><label>Категория<select id="c-cat"><option value="">Все категории</option></select></label><label>Статус<select id="c-st"><option value="">Все</option><option>Занижено</option><option>Чуть занижено</option><option>Исправлено</option><option>Завышено</option><option>Совпадает</option><option>Размеры не указаны</option><option>Нет замера</option></select></label></div>
   <div class="scroll"><table class="num" id="c-dims"></table></div>
   </div>
 </div>
@@ -2454,7 +2454,7 @@ function fullReportPages() {
     planHtml = k4([["Цель", SN.target ? fmt(SN.target) + " сом" : "—", "прибыль за сезон"], ["По плану", fmt(Math.round(PP)) + " сом", ""], ["Выполнено", T.started ? Math.round(T.fact / Math.max(1, T.planTo) * 100) + " %" : "—", T.started ? "от плана на вчера" : `старт ${dd(SN.from)}`], ["Прогноз", T.started ? Math.round(T.forecast / Math.max(1, T.total) * 100) + " %" : "—", "плана сезона по темпу"]]);
     if (T.started && T.fact < T.planTo * 0.9) todo.push(`План отстаёт: нужно выкупать ${fmt(Math.round(T.need))} сом в день вместо ${fmt(Math.round(T.pace))}.`); }
   const ded = (data.deductions || []).filter(d => d.cabinet_id === cab), dims = (data.dims || []).filter(d => d.cabinet_id === cab), d8 = ded.filter(d => String(d.dt_bonus).slice(0, 10) >= addD(today, -56));
-  const under = dims.filter(d => d.diff_pct != null && N(d.diff_pct) < -10).length, penD = dims.reduce((t, d) => t + penOf(d), 0);
+  const under = dims.filter(d => d.diff_pct != null && N(d.diff_pct) < -20).length, penD = dims.reduce((t, d) => t + penOf(d), 0);
   if (d8.length) todo.push(`Ошибки упаковки: ${d8.length} шт. за 8 недель — проверить маркировку размеров в цеху.`);
   if (under) todo.push(`Исправить заниженные габариты в ${under} карточках — риск штрафа.`);
   const allS = [...m4.values()].reduce((t, x) => ({ rev: t.rev + x.rev, sq: t.sq + x.sq, np: t.np + x.np }), { rev: 0, sq: 0, np: 0 });
@@ -2617,7 +2617,7 @@ $("prc-save").addEventListener("click", async () => {
 const fineK = cab => N(((data.fx || []).find(x => x.cabinet_id === cab) || {}).rate) || 1;
 const penOf = d => N(d.penalty) + N((d.fines || {}).old) * fineK(d.cabinet_id);
 // исправлены за последние 120 дней: раньше габариты в карточке были занижены, теперь не меньше замера WB (допуск 10 %)
-const dimFixed = d => { const f = d.fines || {}; return d.diff_pct != null && N(d.diff_pct) >= -10 && d.dim_valid !== false && (!!f.ord || (!!f.fx && Date.now() - new Date(f.fx) < 120 * 864e5)); };
+const dimFixed = d => { const f = d.fines || {}; return d.diff_pct != null && N(d.diff_pct) >= -10 && (!!f.ord || (!!f.fx && Date.now() - new Date(f.fx) < 120 * 864e5)); };
 function renderFines(dims) {   // возвращает итог по всем категориям кабинета; фильтр меняет только этот блок
   const all = dims.filter(d => d.fines && d.fines.ord).sort((a, b) => N(b.fines.fs) - N(a.fines.fs)), box = $("c-fines");
   box.hidden = !all.length; if (!all.length) return null;
@@ -2651,7 +2651,7 @@ function renderControl() {
   const since = new Date(Date.now() - 56 * 864e5).toISOString().slice(0, 10);
   const d8 = ded.filter(d => String(d.dt_bonus).slice(0, 10) >= since), sum8 = d8.reduce((t, d) => t + N(d.summ), 0), sumAll = ded.reduce((t, d) => t + N(d.summ), 0);
   const FT = renderFines(dims), penDims = FT ? FT.fs : dims.reduce((t, d) => t + penOf(d), 0);
-  const under = dims.filter(d => d.diff_pct != null && N(d.diff_pct) < -10), over = dims.filter(d => d.diff_pct != null && N(d.diff_pct) > 10), invalid = dims.filter(d => d.dim_valid === false), noMeas = dims.filter(d => d.m_volume == null);
+  const under = dims.filter(d => d.diff_pct != null && N(d.diff_pct) < -20), over = dims.filter(d => d.diff_pct != null && N(d.diff_pct) > 10);
   const fixed = dims.filter(dimFixed);
   $("c-title").textContent = d8.length ? `Ошибки упаковки за 8 недель: ${fmt(sum8)} сом` : "Контроль габаритов и упаковки";
   $("c-sub").textContent = `${fmt(d8.length)} штук с неверным размером на этикетке за 8 недель, всего за полгода ${fmt(ded.length)} на ${fmt(sumAll)} сом.${penDims ? ` Штрафы за габариты: ${fmt(penDims)} сом.` : ""} ${under.length ? `${under.length} карточек с заниженными габаритами — риск штрафа.` : FT && FT.nq + FT.wait ? "Сейчас заниженных габаритов в карточках нет, но штрафы ещё приходят за заказы, оформленные до исправления." : "Заниженных габаритов не найдено."}`;
@@ -2660,7 +2660,7 @@ function renderControl() {
     kpi("Габариты занижены", under.length, " карт.", (under.length ? `<div class="d down"><u>риск штрафа — показать</u></div>` : "") + (fixed.length ? `<div class="d up">${under.length ? `ещё ${fixed.length} арт. исправлены` : `<u>${fixed.length} арт. исправлены — показать</u>`}</div>` : under.length ? "" : `<div class="d up">нет</div>`)) +
     kpi("Габариты завышены", over.length, " карт.", over.length ? `<div class="d down"><u>переплата за логистику — показать</u></div>` : `<div class="d up">нет</div>`);
   const ks = $("c-kpis").querySelectorAll(".kpi"), go = (fs, el) => { if (fs !== undefined) { setCFold(false); $("c-cat").value = ""; $("c-st").value = fs; renderControl(); } openSubOf($(el)); $(el).scrollIntoView({ behavior: "smooth", block: "start" }); };
-  [[undefined, "c-ded"], FT ? [undefined, "c-fines"] : ["", "c-dfil"], [!under.length && fixed.length ? "Исправлены" : "Занижены", "c-dfil"], ["Завышены", "c-dfil"]].forEach(([fs, el], i) => { const k = ks[i]; if (!k) return; k.classList.add("clk"); k.tabIndex = 0; k.setAttribute("role", "button"); k.onclick = () => go(fs, el); k.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(fs, el); } }; });
+  [[undefined, "c-ded"], FT ? [undefined, "c-fines"] : ["", "c-dfil"], [!under.length && fixed.length ? "Исправлено" : "Занижено", "c-dfil"], ["Завышено", "c-dfil"]].forEach(([fs, el], i) => { const k = ks[i]; if (!k) return; k.classList.add("clk"); k.tabIndex = 0; k.setAttribute("role", "button"); k.onclick = () => go(fs, el); k.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(fs, el); } }; });
   // закономерности
   const byArt = {}, bySwap = {};
   for (const d of ded) { const a = d.old_vendor_code || d.nm_id; byArt[a] = (byArt[a] || 0) + 1; const k = `${d.old_size} → ${d.new_size}`; bySwap[k] = (bySwap[k] || 0) + 1; }
@@ -2674,23 +2674,24 @@ function renderControl() {
       <td><b>${esc(d.old_size)}</b>${d.old_color !== d.new_color ? `<span class="m">${esc(d.old_color)}</span>` : ""}</td><td><b class="neg">${esc(d.new_size)}</b>${d.old_color !== d.new_color ? `<span class="m">${esc(d.new_color)}</span>` : ""}${d.new_vendor_code && d.new_vendor_code !== d.old_vendor_code ? `<span class="m">${esc(d.new_vendor_code)}</span>` : ""}</td>
       <td>${fmt(d.summ)}</td><td style="text-align:left">${esc(d.bonus_type || "")}</td><td>${ps.filter(u => /^https:\/\//.test(u)).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">${i + 1}</a>`).join(" ")}</td></tr>`; }).join("") + "</tbody>" : `<tbody><tr><td>Неверных вложений нет.</td></tr></tbody>`;
   // габариты
-  const st = d => d.dim_valid === false ? ["late", "Не приняты WB"] : d.dim_length == null ? ["late", "Не указаны"] : d.m_volume == null ? ["", "Нет замера"] : N(d.diff_pct) < -10 ? ["late", "Занижены"] : N(d.diff_pct) > 10 ? ["soon", "Завышены"] : ["ok", "Совпадают"];
-  const rank = d => { const k = st(d)[1]; return { "Занижены": 0, "Не приняты WB": 1, "Не указаны": 2, "Завышены": 3, "Совпадают": 4, "Нет замера": 5 }[k]; };
+  // красным — только занижение больше 20 % (Эка, 23.12.2026); флаг WB dim_valid не показываем: он почти всегда значит лишь «не указан вес»
+  const st = d => !(N(d.dim_length) * N(d.dim_width) * N(d.dim_height)) ? ["soon", "Размеры не указаны"] : d.m_volume == null ? ["", "Нет замера"] : N(d.diff_pct) < -20 ? ["late", "Занижено"] : N(d.diff_pct) < -10 ? ["soon", "Чуть занижено"] : N(d.diff_pct) > 10 ? ["soon", "Завышено"] : ["ok", "Совпадает"];
+  const rank = d => ["Занижено", "Чуть занижено", "Размеры не указаны", "Завышено", "Совпадает", "Нет замера"].indexOf(st(d)[1]);
   const cats = [...new Set(dims.map(d => d.subject).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
   const cSel = $("c-cat"), cv = cSel.value;
   cSel.innerHTML = `<option value="">Все категории (${dims.length})</option>` + cats.map(c => `<option value="${esc(c)}">${esc(c)} (${dims.filter(d => d.subject === c).length})</option>`).join("");
   cSel.value = cats.includes(cv) ? cv : "";
   const fc = cSel.value, fs = $("c-st").value;
   $("c-reset").hidden = !(fc || fs);
-  const list = [...dims].filter(d => (!fc || d.subject === fc) && (!fs || (fs === "Исправлены" ? dimFixed(d) : st(d)[1] === fs))).sort((a, b) => rank(a) - rank(b) || penOf(b) - penOf(a) || String(a.vendor_code).localeCompare(String(b.vendor_code), "ru", { numeric: true }));
+  const list = [...dims].filter(d => (!fc || d.subject === fc) && (!fs || (fs === "Исправлено" ? dimFixed(d) : st(d)[1] === fs))).sort((a, b) => rank(a) - rank(b) || penOf(b) - penOf(a) || String(a.vendor_code).localeCompare(String(b.vendor_code), "ru", { numeric: true }));
   $("c-mcnt").textContent = live || dims.length ? (fc || fs ? `${list.length} из ${dims.length}` : `${dims.length} карт.`) : "—";
   const sz = (l, w, h) => l == null ? "—" : `${N(l)}×${N(w)}×${N(h)}`;
   $("c-dims").innerHTML = `<thead><tr><th>Товар</th><th>В карточке, см</th><th>Объём, л</th><th>Замер WB, см</th><th>Дата замера склада</th><th>Объём, л</th><th>Разница</th><th>Статус</th><th>Штраф</th></tr></thead><tbody>` +
-    list.map(d => { let [k, t] = st(d); if (t === "Совпадают" && dimFixed(d)) t = "Исправлены"; return `<tr><td><div class="pa">${ph[d.nm_id] ? `<img src="${ph[d.nm_id]}" alt="">` : '<span class="noimg"></span>'}<div><span class="t">${esc(d.vendor_code)}</span><span class="m">${d.subject ? esc(d.subject) + " · " : ""}WB ${esc(d.nm_id)}${d.dim_weight ? ` · ${String(d.dim_weight).replace(".", ",")} кг` : ""}</span></div></div></td>
+    list.map(d => { let [k, t] = st(d); if (t === "Совпадает" && dimFixed(d)) t = "Исправлено"; return `<tr><td><div class="pa">${ph[d.nm_id] ? `<img src="${ph[d.nm_id]}" alt="">` : '<span class="noimg"></span>'}<div><span class="t">${esc(d.vendor_code)}</span><span class="m">${d.subject ? esc(d.subject) + " · " : ""}WB ${esc(d.nm_id)}${d.dim_weight ? ` · ${String(d.dim_weight).replace(".", ",")} кг` : ""}</span></div></div></td>
       <td>${sz(d.dim_length, d.dim_width, d.dim_height)}</td><td>${d.card_volume == null ? "—" : String(N(d.card_volume)).replace(".", ",")}</td>
       <td>${sz(d.m_length, d.m_width, d.m_height)}${d.m_photo && /^https:\/\//.test(d.m_photo) ? `<span class="m"><a href="${esc(d.m_photo)}" target="_blank" rel="noopener">фото</a></span>` : ""}</td>
       <td>${d.measured_at ? `${d2(d.measured_at)}<span class="yy">.${String(d.measured_at).slice(2, 4)}</span>` : "—"}</td>
-      <td>${d.m_volume == null ? "—" : String(N(d.m_volume)).replace(".", ",")}</td><td class="${N(d.diff_pct) < -10 ? "neg" : ""}">${d.diff_pct == null ? "—" : (N(d.diff_pct) > 0 ? "+" : "") + String(N(d.diff_pct)).replace(".", ",") + "%"}</td>
+      <td>${d.m_volume == null ? "—" : String(N(d.m_volume)).replace(".", ",")}</td><td class="${N(d.diff_pct) < -20 ? "neg" : ""}">${d.diff_pct == null ? "—" : (N(d.diff_pct) > 0 ? "+" : "") + String(N(d.diff_pct)).replace(".", ",") + "%"}</td>
       <td><span class="pill ${k}">${t}</span></td><td>${penOf(d) ? fmt(penOf(d)) : "—"}</td></tr>`; }).join("") + "</tbody>";
 }
 
