@@ -2682,10 +2682,11 @@ function renderControl() {
   const list = [...dims].filter(d => (!fc || d.subject === fc) && (!fs || st(d)[1] === fs)).sort((a, b) => rank(a) - rank(b) || penOf(b) - penOf(a) || String(a.vendor_code).localeCompare(String(b.vendor_code), "ru", { numeric: true }));
   $("c-mcnt").textContent = live || dims.length ? (fc || fs ? `${list.length} из ${dims.length}` : `${dims.length} карт.`) : "—";
   const sz = (l, w, h) => l == null ? "—" : `${N(l)}×${N(w)}×${N(h)}`;
-  $("c-dims").innerHTML = `<thead><tr><th>Товар</th><th>В карточке, см</th><th>Объём, л</th><th>Замер WB, см</th><th>Объём, л</th><th>Разница</th><th>Статус</th><th>Штраф</th></tr></thead><tbody>` +
+  $("c-dims").innerHTML = `<thead><tr><th>Товар</th><th>В карточке, см</th><th>Объём, л</th><th>Замер WB, см</th><th>Дата замера склада</th><th>Объём, л</th><th>Разница</th><th>Статус</th><th>Штраф</th></tr></thead><tbody>` +
     list.map(d => { const [k, t] = st(d); return `<tr><td><div class="pa">${ph[d.nm_id] ? `<img src="${ph[d.nm_id]}" alt="">` : '<span class="noimg"></span>'}<div><span class="t">${esc(d.vendor_code)}</span><span class="m">${d.subject ? esc(d.subject) + " · " : ""}WB ${esc(d.nm_id)}${d.dim_weight ? ` · ${String(d.dim_weight).replace(".", ",")} кг` : ""}</span></div></div></td>
       <td>${sz(d.dim_length, d.dim_width, d.dim_height)}</td><td>${d.card_volume == null ? "—" : String(N(d.card_volume)).replace(".", ",")}</td>
-      <td>${sz(d.m_length, d.m_width, d.m_height)}${d.measured_at ? `<span class="m">${d2(d.measured_at)}${d.m_photo && /^https:\/\//.test(d.m_photo) ? ` · <a href="${esc(d.m_photo)}" target="_blank" rel="noopener">фото</a>` : ""}</span>` : ""}</td>
+      <td>${sz(d.m_length, d.m_width, d.m_height)}${d.m_photo && /^https:\/\//.test(d.m_photo) ? `<span class="m"><a href="${esc(d.m_photo)}" target="_blank" rel="noopener">фото</a></span>` : ""}</td>
+      <td>${d.measured_at ? `${d2(d.measured_at)}<span class="yy">.${String(d.measured_at).slice(2, 4)}</span>` : "—"}</td>
       <td>${d.m_volume == null ? "—" : String(N(d.m_volume)).replace(".", ",")}</td><td class="${N(d.diff_pct) < -10 ? "neg" : ""}">${d.diff_pct == null ? "—" : (N(d.diff_pct) > 0 ? "+" : "") + String(N(d.diff_pct)).replace(".", ",") + "%"}</td>
       <td><span class="pill ${k}">${t}</span></td><td>${penOf(d) ? fmt(penOf(d)) : "—"}</td></tr>`; }).join("") + "</tbody>";
 }
@@ -5461,7 +5462,8 @@ nav.subnav a[aria-current=page]{color:#0b2a3d;background:#bfe3f8;border-color:#8
   #ad-s-prod th:nth-child(4),#ad-s-prod td:nth-child(4),#ad-s-prod th:nth-child(5),#ad-s-prod td:nth-child(5),#ad-s-prod th:nth-child(6),#ad-s-prod td:nth-child(6),#ad-s-prod th:nth-child(8),#ad-s-prod td:nth-child(8),#ad-s-prod th:nth-child(9),#ad-s-prod td:nth-child(9),#ad-s-prod th:nth-child(10),#ad-s-prod td:nth-child(10){display:none}
   #sn-subj th:nth-child(2),#sn-subj td:nth-child(2),#sn-subj th:nth-child(3),#sn-subj td:nth-child(3),#sn-subj th:nth-child(4),#sn-subj td:nth-child(4),#sn-subj th:nth-child(5),#sn-subj td:nth-child(5),#sn-subj th:nth-child(6),#sn-subj td:nth-child(6),#sn-subj th:nth-child(9),#sn-subj td:nth-child(9){display:none}
   #wh-table th:nth-child(2),#wh-table td:nth-child(2),#wh-table th:nth-child(4),#wh-table td:nth-child(4),#wh-table th:nth-child(6),#wh-table td:nth-child(6){display:none}
-  #c-dims th:nth-child(2),#c-dims td:nth-child(2),#c-dims th:nth-child(3),#c-dims td:nth-child(3),#c-dims th:nth-child(4),#c-dims td:nth-child(4),#c-dims th:nth-child(5),#c-dims td:nth-child(5){display:none}
+  #c-dims th:nth-child(2),#c-dims td:nth-child(2),#c-dims th:nth-child(3),#c-dims td:nth-child(3),#c-dims th:nth-child(4),#c-dims td:nth-child(4),#c-dims th:nth-child(6),#c-dims td:nth-child(6),#c-dims .noimg,#c-dims img{display:none}
+  table#c-dims{font-size:12px}table#c-dims th{font-size:9px;padding:8px 3px!important}table#c-dims td{padding:8px 3px!important}#c-dims .pill{font-size:10.5px;padding:3px 6px}#c-dims td:first-child{min-width:0!important;overflow-wrap:anywhere}#c-dims td .m{font-size:11px}#c-dims .yy{display:none}
   #cp-table th:nth-child(4),#cp-table td:nth-child(4),#cp-table th:nth-child(5),#cp-table td:nth-child(5),#cp-table th:nth-child(6),#cp-table td:nth-child(6){display:none}
   #sp-table th:nth-child(2),#sp-table td:nth-child(2),#sp-table th:nth-child(4),#sp-table td:nth-child(4),#sp-table th:nth-child(5),#sp-table td:nth-child(5),#sp-table th:nth-child(7),#sp-table td:nth-child(7),#sp-table th:nth-child(8),#sp-table td:nth-child(8),#sp-table th:nth-child(9),#sp-table td:nth-child(9){display:none}
   #ap-table th:nth-child(2),#ap-table td:nth-child(2),#ap-table th:nth-child(4),#ap-table td:nth-child(4){display:none}
