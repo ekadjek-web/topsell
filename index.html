@@ -600,7 +600,6 @@ const CAB = "213d7a72-2a06-4470-9fa6-83378d9a99bc";
 // Снимок 8 недель от 18.12.2026 21:50 — показывается, пока страница не получила живые данные из базы
 const W = (a) => ({ cabinet_id: CAB, period_from: a[0], period_to: a[1], revenue: a[2], sales_qty: a[3], deliveries_qty: a[4], buyout_pct: a[5], tax_base: a[6], to_pay: a[7], compensations: a[8], mp_expenses: a[9], commission_acq: a[10], logistics: a[11], logistics_sales: a[12], logistics_cancel: a[13], logistics_returns: a[14], storage: a[15], acceptance: 0, penalties: a[16], deductions: a[17], cogs: a[18], tax: a[19], opex: 0, net_profit: a[20] });
 const SNAPSHOT = { at: "—", comp: { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: [], fbk: [], mseason: [], shipwh: [], ordregd: [], ordreg: [], salesnm: [], salesw: [], splan: [], adnm: [], adverts: [], adclusters: [], adlimit: [], addecisions: [], opex: [], stock_at: [], cabinets: [], weeks: [], pulse: [], products: [], sizes: [], signals: [], penalties: [], penrows: [], uprice: [], supplies: [], recon: [], sgoods: [], appeals: [], tglinks: [], photos: {}, ads: [], hourly: [], lost: [], prices: [], dims: [], deductions: [], inwork: [], sorders: [], bcodes: [], bcart: [], blabel: [], adgoods: [] };
-const QUERY = `select app_data() as data`;   // весь набор данных собирает функция app_data() в базе (та же, что отдаёт сайт по коду)
 
 const $ = id => document.getElementById(id);
 const N = v => Number(v) || 0;
@@ -621,7 +620,7 @@ const weeksOf = cab => data.weeks.filter(w => w.cabinet_id === cab).map(w => ({ 
 
 function fillSelectors() {
   const cabs = data.cabinets;
-  if (!cabs.some(c => c.id === sel.cab)) sel.cab = cabs[0]?.id ?? null;
+  if (cabs.length && !cabs.some(c => c.id === sel.cab)) sel.cab = cabs[0]?.id ?? null;
   $("cab").innerHTML = cabs.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
   $("cab").value = sel.cab ?? "";
   const ws = weeksOf(sel.cab);
@@ -4218,7 +4217,8 @@ function route() {
 }
 function render() { fillSelectors(); renderObzor(); renderFinance(); renderPulse(); renderGoods(); renderPlan(); renderStock(); renderAds(); renderFeedback(); renderComp(); renderSeason(); renderPlanPulse(); renderRegions(); renderExtra(); renderPrcInfo(); renderControl(); renderSupply(); dpApply(); renderAppeals(); renderLinks(); renderRecon(); renderOrders(); fillUnitArts(); calcUnit(); fillPdfPer(); if (typeof decorateKpis === "function") decorateKpis(); if (typeof setHH === "function") requestAnimationFrame(setHH); }
 
-$("cab").addEventListener("change", e => { sel.cab = e.target.value; sel.week = null; save(); render(); });
+// данные приходят по одному кабинету: пока новый загружается, на экране остаётся прежний (sel.cab меняется вместе с данными)
+$("cab").addEventListener("change", e => loadLive(e.target.value));
 $("week").addEventListener("change", e => { sel.week = e.target.value; save(); render(); });
 $("g-cat").addEventListener("change", renderGoods);
 $("st-q").addEventListener("input", renderStock);
@@ -4243,8 +4243,9 @@ function parseRows(res) {
   }
   throw new Error("Не удалось прочитать ответ базы");
 }
-// Облегчённая загрузка: app_data_lite() отдаёт данные без фото и с короткими кодами кабинетов (c1, c2…) — возвращаем настоящие id.
-const QUERY_LITE = `select app_data_lite() as data`;
+// Данные одного кабинета: app_cab_lite(кабинет) отдаёт их без фото и с короткими кодами кабинетов (c1, c2…) — возвращаем настоящие id.
+const isUuid = c => /^[0-9a-f-]{36}$/i.test(c || "");
+const cabSql = c => isUuid(c) ? `'${c}'::uuid` : "null::uuid";
 function unpackLite(d) {
   if (typeof d === "string") d = JSON.parse(d);
   const m = d?.cabmap; if (!m) return d;
@@ -4254,11 +4255,18 @@ function unpackLite(d) {
 }
 // фото товаров — вторым запросом, когда страница уже показана
 let MCPH = null;
-async function loadPhotos(mcp) {
-  try { let p = parseRows(await mcp.callTool("Supabase", "execute_sql", { project_id: PROJECT, query: "select app_photos() as data" })); if (typeof p === "string") p = JSON.parse(p); if (p && typeof p === "object") { data.photos = p; render(); } } catch (e) {}
+let loadSeq = 0;   // номер последней загрузки: ответ устаревшей не показываем
+async function loadPhotos(mcp, cab, seq) {
+  try {
+    let p = mcp ? parseRows(await mcp.callTool("Supabase", "execute_sql", { project_id: PROJECT, query: `select app_cab_photos(${cabSql(cab)}) as data` })) : (await remote("photos", { cab })).photos;
+    if (typeof p === "string") p = JSON.parse(p);
+    if (seq === loadSeq && p && typeof p === "object") { data.photos = p; render(); }
+  } catch (e) {}
 }
-async function loadLive() {
-  $("src").textContent = `Снимок от ${SNAPSHOT.at}. Подключаюсь к базе…`;
+async function loadLive(cab = sel.cab) {
+  const seq = ++loadSeq, sw = live && cab !== sel.cab;
+  $("src").textContent = sw ? `Загружаю кабинет ${data.cabinets.find(c => c.id === cab)?.name || ""}…` : live ? "Обновляю данные…" : "Подключаюсь к базе…";
+  document.documentElement.classList.toggle("cab-load", sw);
   try {
     // внутри Claude страница открыта во фрейме, а window.claude может появиться не сразу (особенно в мобильном приложении) — ждём до 6 с
     // вход по коду — только на отдельном сайте (GitHub Pages); где угодно ещё считаем, что это Claude, и экран входа не показываем
@@ -4266,21 +4274,27 @@ async function loadLive() {
     for (let i = 0; i < 30 && inClaude && !window.claude?.use; i++) await new Promise(r => setTimeout(r, 200));
     const mcp = window.claude?.use ? await Promise.race([window.claude.use("mcp").catch(() => null), new Promise(r => setTimeout(() => r(null), 15000))]) : null;
     let d;
-    if (mcp) { MODE = "mcp"; ME = { role: "owner", name: "" }; d = unpackLite(parseRows(await mcp.callTool("Supabase", "execute_sql", { project_id: PROJECT, query: QUERY_LITE }))); }
-    else if (HOSTED && getCode()) { MODE = "remote"; const j = await remote("data"); ME = j.me || ME; d = j.data || {}; }
+    if (mcp) { MODE = "mcp"; ME = { role: "owner", name: "" }; d = unpackLite(parseRows(await mcp.callTool("Supabase", "execute_sql", { project_id: PROJECT, query: `select app_cab_lite(${cabSql(cab)}) as data` }))); }
+    else if (HOSTED && getCode()) { MODE = "remote"; const j = await remote("data", { cab: isUuid(cab) ? cab : null }); if (seq !== loadSeq) return; ME = j.me || ME; d = j.data || {}; }
     else if (inClaude || window.claude?.use) { $("src").textContent = `Снимок от ${SNAPSHOT.at}. Живые данные появятся, когда подключён коннектор Supabase — откройте сайт в Claude на компьютере или нажмите «Обновить».`; return; }
     else if (HOSTED) { MODE = "remote"; $("src").textContent = "Нужен код доступа"; showGate(); return; }
     else { $("src").textContent = `Снимок от ${SNAPSHOT.at}. Нет подключения к базе — нажмите «Обновить» или откройте сайт в Claude на компьютере.`; return; }
+    if (seq !== loadSeq) return;
+    const cabs = d.cabinets || [], got = cabs.some(c => c.id === d.cab) ? d.cab : cabs[0]?.id ?? null;   // какой кабинет прислал сервер
+    if (sel.cab !== got) { sel.cab = got; sel.week = null; save(); }
+    const oldPh = sw ? {} : data.photos || {};
     applyRole();
-    data = { comp: d.comp || { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: d.sppnm || [], fbk: d.fbk || [], mseason: d.mseason || [], shipwh: d.shipwh || [], ordregd: d.ordregd || [], ordreg: d.ordreg || [], salesnm: d.salesnm || [], salesw: d.salesw || [], splan: d.splan || [], adnm: d.adnm || [], adverts: d.adverts || [], adclusters: d.adclusters || [], adlimit: d.adlimit || [], addecisions: d.addecisions || [], opex: d.opex || [], stock_at: d.stock_at || [], cabinets: d.cabinets || [], weeks: d.weeks || [], pulse: d.pulse || [], products: d.products || [], sizes: d.sizes || [], signals: d.signals || [], penalties: d.penalties || [], penrows: d.penrows || [], uprice: d.uprice || [], supplies: d.supplies || [], recon: d.recon || [], sgoods: d.sgoods || [], appeals: d.appeals || [], tglinks: d.tglinks || [], photos: d.photos || {}, ads: d.ads || [], hourly: d.hourly || [], lost: d.lost || [], prices: d.prices || [], dims: d.dims || [], deductions: d.deductions || [], inwork: d.inwork || [], sorders: d.sorders || [], bcodes: d.bcodes || [], bcart: d.bcart || [], blabel: d.blabel || [], adgoods: d.adgoods || [] };
+    data = { comp: d.comp || { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: d.sppnm || [], fbk: d.fbk || [], mseason: d.mseason || [], shipwh: d.shipwh || [], ordregd: d.ordregd || [], ordreg: d.ordreg || [], salesnm: d.salesnm || [], salesw: d.salesw || [], splan: d.splan || [], adnm: d.adnm || [], adverts: d.adverts || [], adclusters: d.adclusters || [], adlimit: d.adlimit || [], addecisions: d.addecisions || [], opex: d.opex || [], stock_at: d.stock_at || [], cabinets: d.cabinets || [], weeks: d.weeks || [], pulse: d.pulse || [], products: d.products || [], sizes: d.sizes || [], signals: d.signals || [], penalties: d.penalties || [], penrows: d.penrows || [], uprice: d.uprice || [], supplies: d.supplies || [], recon: d.recon || [], sgoods: d.sgoods || [], appeals: d.appeals || [], tglinks: d.tglinks || [], photos: oldPh, ads: d.ads || [], hourly: d.hourly || [], lost: d.lost || [], prices: d.prices || [], dims: d.dims || [], deductions: d.deductions || [], inwork: d.inwork || [], sorders: d.sorders || [], bcodes: d.bcodes || [], bcart: d.bcart || [], blabel: d.blabel || [], adgoods: d.adgoods || [] };
     live = true; setTimeout(presence, 1500);
     $("src").textContent = `Живые данные из базы TOPSELL, обновлено в ${new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}`;
-    if (!data.cabinets.some(c => c.id === sel.cab) && data.cabinets.length) sel.cab = data.cabinets[0].id;
     render();
-    if (mcp) { MCPH = mcp; loadPhotos(mcp).then(() => phScan()); }
+    if (mcp) MCPH = mcp;
+    if (got) loadPhotos(mcp, got, seq).then(() => { if (mcp && seq === loadSeq) phScan(); });
   } catch (e) {
-    $("src").textContent = `Снимок от ${SNAPSHOT.at}. База недоступна: ${e?.code || e?.message || e}`;
-  }
+    if (seq !== loadSeq) return;
+    $("src").textContent = (sw ? "Кабинет не загрузился, показываю прежний. " : "") + `База недоступна: ${e?.code || e?.message || e}`;
+    $("cab").value = sel.cab ?? "";
+  } finally { if (seq === loadSeq) document.documentElement.classList.remove("cab-load"); }
 }
 // «Обновить»: сначала подтягиваем текущие цены карточек из WB, затем перечитываем базу
 // высота закреплённой шапки сайта — для прилипающих заголовков таблиц
@@ -4313,6 +4327,7 @@ loadLive();
 </script>
 <style>
 /* ===== Design v2 ===== */
+.cab-load main{opacity:.45;transition:opacity .15s;pointer-events:none}
 :root{--bg:light-dark(#f4f6f8,#0b0f12);--panel:light-dark(#ffffff,#12181c);--ink:light-dark(#111418,#eef2f4);--mut:light-dark(#66707c,#8b989e);--rule:light-dark(#e4e8ec,#1f2a30);--teal:light-dark(#0a6b6f,#3fc1b9);--soft:light-dark(#eaf4f3,#10292a);--bar:light-dark(#cfe3e2,#24474a);--shadow:light-dark(0 1px 2px rgba(16,24,32,.05),0 0 0 transparent)}
 body{font-family:"Onest Variable",Onest,Inter,system-ui,sans-serif;font-size:15px;line-height:1.5;background:var(--bg);-webkit-font-smoothing:antialiased}
 h1,h2,.brand{font-family:"Onest Variable",Onest,system-ui,sans-serif;letter-spacing:-.02em}
