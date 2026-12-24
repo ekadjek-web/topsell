@@ -5092,9 +5092,9 @@ async function loadLive(cab = live ? sel.cab : PREF_CAB || sel.cab) {
     let d;
     if (mcp) { MODE = "mcp"; ME = { role: "owner", name: "" }; d = unpackLite(parseRows(await mcp.callTool("Supabase", "execute_sql", { project_id: PROJECT, query: `select app_cab_lite(${cabSql(cab)}) as data` }))); }
     else if (HOSTED && getCode()) { MODE = "remote"; const j = await remote("data", { cab: isUuid(cab) ? cab : null }); if (seq !== loadSeq) return; ME = j.me || ME; d = j.data || {}; }
-    else if (inClaude || window.claude?.use) { $("src").textContent = `Снимок от ${SNAPSHOT.at}. Живые данные появятся, когда подключён коннектор Supabase — откройте сайт в Claude на компьютере или нажмите «Обновить».`; return; }
+    else if (inClaude || window.claude?.use) { $("src").textContent = `Живые данные появятся, когда подключён коннектор Supabase — откройте сайт в Claude на компьютере или нажмите «Обновить».`; return; }
     else if (HOSTED) { MODE = "remote"; $("src").textContent = "Нужен код доступа"; showGate(); return; }
-    else { $("src").textContent = `Снимок от ${SNAPSHOT.at}. Нет подключения к базе — нажмите «Обновить» или откройте сайт в Claude на компьютере.`; return; }
+    else { $("src").textContent = `Нет подключения к базе — нажмите «Обновить» или откройте сайт в Claude на компьютере.`; return; }
     if (seq !== loadSeq) return;
     const cabs = d.cabinets || [], got = cabs.some(c => c.id === d.cab) ? d.cab : cabs[0]?.id ?? null;   // какой кабинет прислал сервер
     if (sel.cab !== got) { sel.cab = got; sel.week = null; save(); }
