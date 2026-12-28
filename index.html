@@ -2526,10 +2526,10 @@ function reportPages(detail = false) {
   if (!prods.length) { pages.push(`<div>${head()}<h2 class="h2s">Артикулы</h2><p class="sub2">Данные по артикулам не загрузились из базы. Нажмите «Обновить» на сайте и скачайте отчёт ещё раз.</p>${foot()}</div>`); }
   else {
     const ph = data.photos || {}, P1 = 21, P2 = 22, cap = P1 + P2;
-    // в таблицу: все убыточные + крупнейшие по выручке; остальное — одной строкой «Остальные»
+    // в таблицу: все убыточные + самые прибыльные; остальное — одной строкой «Остальные»
     let list = prods, rest = [];
     const lastWk0 = [...wkSet].sort().pop();
-    if (!detail && prods.length > cap) { const lossIds = prods.filter(p => N(p.np) < 0).map(p => p.nm_id); const pick = new Set(lossIds.slice(0, cap - 1)); for (const p of prods) { if (pick.size >= cap - 1) break; pick.add(p.nm_id); } list = prods.filter(p => pick.has(p.nm_id)); rest = prods.filter(p => !pick.has(p.nm_id)); }
+    if (!detail && prods.length > cap) { const lossIds = prods.filter(p => N(p.np) < 0).map(p => p.nm_id); const pick = new Set(lossIds.slice(0, cap - 1)); for (const p of [...prods].sort((a, b) => N(b.np) - N(a.np))) { if (pick.size >= cap - 1) break; pick.add(p.nm_id); } list = prods.filter(p => pick.has(p.nm_id)); rest = prods.filter(p => !pick.has(p.nm_id)); }
     const lastWk = lastWk0, w4 = new Set(data.weeks.filter(x => x.cabinet_id === sel.cab && String(x.period_from).slice(0, 10) <= lastWk).map(x => String(x.period_from).slice(0, 10)).sort().slice(-4));
     const b4m = new Map(); for (const p of data.products) if (p.cabinet_id === sel.cab && w4.has(String(p.period_from).slice(0, 10))) { const o = b4m.get(p.nm_id) || [0, 0]; o[0] += N(p.sq); o[1] += N(p.dq); b4m.set(p.nm_id, o); }
     const b4 = ids => { let q = 0, d = 0; for (const id of ids) { const o = b4m.get(id); if (o) { q += o[0]; d += o[1]; } } return d ? pf(pct(q, d)) : "—"; };
@@ -2546,6 +2546,7 @@ function reportPages(detail = false) {
       const b4s = ts => { let q = 0, d = 0; for (const r of my) if (r.ts === ts) { q += N(r.sq); d += N(r.dq); } return d ? pf(pct(q, d)) : "—"; };
       return cur.sort((a, b) => String(a.ts).localeCompare(String(b.ts), "ru", { numeric: true })).map(r => { const ng = N(r.np) < 0 ? "neg" : "";
         return `<tr class="szr"><td>${r.ts === "0" ? "Без размера" : "Размер " + esc(r.ts)}</td><td>${fmt(r.rev)}</td><td>${fmt(r.sq)}</td><td>${b4s(r.ts)}</td><td>${shr(r.lg, r.rev)}</td><td>${shr(r.st, r.rev)}</td><td>${fmt(r.ads)}</td><td>${shr(r.ads, r.rev)}</td><td>${per1(r.ads, r.sq)}</td><td>${fmt(r.cogs)}</td><td class="${ng}"><b>${fmt(r.np)}</b></td><td class="${ng}">${per1(r.np, r.sq)}</td><td class="${ng}">${shr(r.np, r.rev)}</td></tr>`; }); };
+    list = [...list].sort((a, b) => N(b.np) - N(a.np) || N(b.rev) - N(a.rev)); // порядок строк — по убыванию прибыли (Эка, 2026-12-28)
     const groups = list.map(p => [row(p), ...szRows(p)]); // артикул и его размеры не разрываем между страницами
     const S = k => rest.reduce((t, p) => t + N(p[k]), 0);
     const restRow = rest.length ? `<tr class="rest">${cells({ rev: S("rev"), sq: S("sq"), lg: S("lg"), st: rest.some(p => p.st == null) ? null : S("st"), ads: S("ads"), cogs: S("cogs"), np: S("np") }, rest.map(p => p.nm_id), `<b>Остальные ${rest.length} арт.</b>`)}</tr>` : "";
@@ -2555,7 +2556,7 @@ function reportPages(detail = false) {
     const wt = g => 1 + (g.length - 1) * 0.68, chunks = [[]]; let used = 0;
     for (const g of groups) { const lim = chunks.length === 1 ? P1 : P2; if (used + wt(g) > lim + 0.01 && chunks.at(-1).length) { chunks.push([]); used = 0; } chunks.at(-1).push(...g); used += wt(g); }
     chunks.forEach((c, i) => { const last = i === chunks.length - 1;
-      pages.push(`<div>${head()}${i ? "" : `<h2 class="h2s">Артикулы${detail ? ` <small>· все ${prods.length} арт. с разбивкой по размерам</small>` : ""}${rest.length ? ` <small>· ${list.length} из ${prods.length}: все убыточные и крупнейшие по выручке</small>` : ""}</h2>`}${th}${(c.join("") + (last ? restRow : "")).replace(/\u202f/g, "\u00a0")}</tbody></table>${last ? fnote : ""}${foot()}</div>`); });
+      pages.push(`<div>${head()}${i ? "" : `<h2 class="h2s">Артикулы${detail ? ` <small>· все ${prods.length} арт. с разбивкой по размерам</small>` : ""}${rest.length ? ` <small>· ${list.length} из ${prods.length}: все убыточные и самые прибыльные</small>` : ""}</h2>`}${th}${(c.join("") + (last ? restRow : "")).replace(/\u202f/g, "\u00a0")}</tbody></table>${last ? fnote : ""}${foot()}</div>`); });
   }
   const act = actPdfHtml(String(w.period_to).slice(0, 10));
   if (act && pages.length) { const lp = pages.length - 1, k = pages[lp].lastIndexOf('<div class="pf">'); pages[lp] = k < 0 ? pages[lp] : pages[lp].slice(0, k) + act + pages[lp].slice(k); }
