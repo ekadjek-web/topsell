@@ -3769,7 +3769,7 @@ function renderCabs() {
     return `<tr><td><b>${esc(c.name)}</b><small>${esc([c.seller, c.brand].filter(Boolean).join(" · "))}</small></td><td>${st}${s && (s.step !== "done" || s.kind === "token") ? line(s) : ""}${exp ? `<small${soon ? ' class="cerr"' : ""}>токен до ${dt(exp)}</small>` : ""}</td>
       <td class="tact">${s && s.step === "error" && s.kind === "add" ? `<button type="button" data-retry="${esc(s.id)}">Повторить</button>` : ""}<button type="button" data-tok="${esc(c.id)}">Заменить токен</button></td></tr>`; });
   const loose = (D.setups || []).filter(s => !s.cabinet_id && s.kind === "add").map(s => `<tr><td><b>${esc(s.name || "Новый кабинет")}</b></td><td>${busy(s) ? '<span class="pill wait">проверка</span>' : '<span class="pill late">не добавлен</span>'}${line(s)}</td><td></td></tr>`);
-  $("cabs-list").innerHTML = `<div class="scroll"><table class="num tml"><thead><tr><th>Кабинет</th><th>Состояние</th><th></th></tr></thead><tbody>${rows.join("")}${loose.join("")}</tbody></table></div><p class="note">База занята на ${fmt(D.db_mb)} из 500 МБ.${N(D.db_mb) > 420 ? " Новый кабинет не поместится: нужен платный тариф Supabase." : ""}</p>`;
+  $("cabs-list").innerHTML = `<div class="scroll"><table class="num tml"><thead><tr><th>Кабинет</th><th>Состояние</th><th></th></tr></thead><tbody>${rows.join("")}${loose.join("")}</tbody></table></div><p class="note">База занята на ${fmt(D.db_mb)} МБ из 8 ГБ.${N(D.db_mb) > 7000 ? " Место заканчивается, новый кабинет не поместится." : ""}</p>`;
 }
 async function pullCabs() {
   clearTimeout(cabsT); let d = await api("cabinet_list"); if (typeof d === "string") d = JSON.parse(d); cabsD = d; renderCabs();
