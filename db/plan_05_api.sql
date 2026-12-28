@@ -78,22 +78,35 @@ create or replace function plan_totals(p_plan uuid) returns jsonb language sql s
   'man',(select jsonb_build_object('qty',sum(qty),'rev',sum((fin->>'rev')::numeric),'net',sum((fin->>'net')::numeric),'ads',sum(ads),'nocogs',count(*) filter (where fin->>'net' is null and qty>0),'n',count(*)) from plan_managed(p_plan))) $f$;
 
 create or replace function plan_state(p_plan uuid) returns jsonb language plpgsql stable security definer set search_path=public as $f$
-declare p plans; v_today date := (now() at time zone 'Europe/Moscow')::date; v_fin date; v jsonb; n int;
+declare p plans; v_today date := (now() at time zone 'Europe/Moscow')::date; v_fin date; v jsonb; n int; v_min date; v_nf date; v_lf date; v_lt date; v_ly jsonb;
 begin
   select * into p from plans where id=p_plan; if not found then raise exception 'План не найден'; end if;
-  select max(day) into v_fin from plan_hist_daily where cabinet_id=p.cabinet_id; n := p.date_to-p.date_from+1;
+  select max(day), min(day) into v_fin, v_min from plan_hist_daily where cabinet_id=p.cabinet_id; n := p.date_to-p.date_from+1;
+  -- сравнение: «сейчас» = последние 28 дней финотчётов, «прошлый год» = те же даты год назад (v_ly — весь кабинет: реклама в отчётах WB не разбита по артикулам)
+  v_nf := greatest(v_fin-27, v_min); v_lf := (p.date_from-interval '1 year')::date; v_lt := (p.date_to-interval '1 year')::date;
+  select jsonb_build_object('q',q,'rev',round(rv),'ads',case when ads>0 then round(ads) end,'net',case when ads>0 and q>0 and pq>=0.95*q then round(pay-cg*q/nullif(pq,0)-greatest(0,case when tb='payout' then pay else rv end)*tr) end) into v_ly
+  from (select sum(h.buyouts-h.returns) q, sum(h.revenue) rv, sum(h.ads) ads, sum(h.for_pay-h.logistics-h.other_wb-h.ads) pay, sum(h.buyouts-h.returns) filter (where c.price is not null) pq, sum((h.buyouts-h.returns)*c.price) cg from plan_hist_daily h
+    left join lateral (select pp.price from purchase_prices pp where pp.cabinet_id=h.cabinet_id and pp.nm_id=h.nm_id order by valid_from desc limit 1) c on true where h.cabinet_id=p.cabinet_id and h.day between v_lf and v_lt) x,
+    (select coalesce(max((unit->>'tax_rate')::numeric),0) tr, max(unit->>'tax_base') tb from plan_forecast_items where forecast_id=p.forecast_id) t;
   with f as (select x.nm_id, x.day, sum(x.qty) q, sum(x.revenue) rv, sum(x.for_pay) fp, sum(x.logistics) lg, max(x.src) src, sum(x.returns) rt, sum(x.deliveries) dl from plan_fact x where x.cabinet_id=p.cabinet_id and x.nm_id=any(p.nms) and x.day between p.date_from and p.date_to and x.day<=v_today group by 1,2),
   fa as (select f.nm_id, jsonb_agg(jsonb_build_array(f.day-p.date_from,f.q,round(f.rv)) order by f.day) d, sum(q) q, round(sum(rv)) rv, sum(q) filter (where src='fin') qf, sum(rv) filter (where src='fin') rvf, sum(fp) filter (where src='fin') fpf, sum(lg) filter (where src='fin') lgf, sum(rt) rt, sum(dl) dl from f group by 1),
   ad as (select a.nm_id, sum(a.sum) s, sum(a.sum) filter (where a.stat_date<=v_fin) sf, sum(views) v, sum(clicks) c, sum(orders) o from ad_stats a where a.cabinet_id=p.cabinet_id and a.nm_id=any(p.nms) and a.stat_date between p.date_from and p.date_to group by 1),
   sb as (select s.nm_id, s.barcode, greatest(0,sum(case when is_return then -1 else 1 end)) q from sales s where s.cabinet_id=p.cabinet_id and s.nm_id=any(p.nms) and s.sale_dt>now()-interval '60 days' group by 1,2),
   st as (select z.nm_id, sum(stock) st, sum(in_transit) tr, sum(from_client) fr, jsonb_agg(jsonb_build_array(z.tech_size,z.stock,z.in_transit,coalesce(sb.q,0)) order by z.tech_size) sz from size_stock_plan z left join sb on sb.nm_id=z.nm_id and sb.barcode=z.barcode where z.cabinet_id=p.cabinet_id and z.nm_id=any(p.nms) group by 1),
+  cn as (select h.nm_id, sum(h.buyouts-h.returns) q, round(sum(h.revenue)) rv, round(sum(h.revenue-h.for_pay)) cm, round(sum(h.logistics)) lg from plan_hist_daily h where h.cabinet_id=p.cabinet_id and h.nm_id=any(p.nms) and h.day between v_nf and v_fin group by 1),
+  ca as (select a.nm_id, round(sum(a.sum)) s from ad_stats a where a.cabinet_id=p.cabinet_id and a.nm_id=any(p.nms) and a.stat_date between v_nf and v_fin group by 1),
+  od as (select x.nm_id, jsonb_agg(jsonb_build_array(x.d-p.date_from,x.c) order by x.d) filter (where x.d between p.date_from and p.date_to) j, sum(x.c) filter (where x.d between v_nf and v_fin) o28 from (select o.nm_id, (o.order_dt at time zone 'Europe/Moscow')::date d, count(*) c from orders o where o.cabinet_id=p.cabinet_id and o.nm_id=any(p.nms) and o.order_dt>=(least(v_nf,p.date_from)-1)::timestamptz group by 1,2) x group by 1),
+  ld as (select h.nm_id, jsonb_agg(jsonb_build_array(h.day-v_lf,h.buyouts-h.returns) order by h.day) j from plan_hist_daily h where h.cabinet_id=p.cabinet_id and h.nm_id=any(p.nms) and h.day between v_lf and v_lt and h.buyouts<>h.returns group by 1),
+  cl as (select h.nm_id, coalesce(sum(h.buyouts-h.returns) filter (where h.day>=v_lf),0) q, round(coalesce(sum(h.revenue) filter (where h.day>=v_lf),0)) rv from plan_hist_daily h where h.cabinet_id=p.cabinet_id and h.nm_id=any(p.nms) and h.day<=v_lt group by 1),
   it as (select i.nm_id, jsonb_build_object('nm',i.nm_id,'vc',pr.vendor_code,'t',pr.title,'s',pr.subject,'kind',i.kind,'score',i.score,'why',i.reasons,'ms',i.months,'k',i.coefs,'u',i.unit,
      'a',jsonb_build_object('q',i.qty,'lo',i.lo,'hi',i.hi,'d',i.daily,'ads',i.ad_budget,'fin',i.fin),
      'f',jsonb_build_object('d',coalesce(fa.d,'[]'),'q',coalesce(fa.q,0),'rev',coalesce(fa.rv,0),'ret',fa.rt,'ads',round(coalesce(ad.s,0)),'v',ad.v,'c',ad.c,'o',ad.o,'qf',coalesce(fa.qf,0),'rvf',round(coalesce(fa.rvf,0)),'comm',round(coalesce(fa.rvf-fa.fpf,0)),'log',round(coalesce(fa.lgf,0)),'adsf',round(coalesce(ad.sf,0))),
-     'st',jsonb_build_object('q',coalesce(st.st,0),'tr',coalesce(st.tr,0),'fr',coalesce(st.fr,0),'sz',coalesce(st.sz,'[]'))) j
-    from plan_forecast_items i left join products pr on pr.cabinet_id=p.cabinet_id and pr.nm_id=i.nm_id left join fa on fa.nm_id=i.nm_id left join ad on ad.nm_id=i.nm_id left join st on st.nm_id=i.nm_id where i.forecast_id=p.forecast_id),
+     'st',jsonb_build_object('q',coalesce(st.st,0),'tr',coalesce(st.tr,0),'fr',coalesce(st.fr,0),'sz',coalesce(st.sz,'[]')),
+     'c',jsonb_build_object('q',coalesce(cn.q,0),'rev',coalesce(cn.rv,0),'comm',coalesce(cn.cm,0),'log',coalesce(cn.lg,0),'ads',coalesce(ca.s,0),'lq',cl.q,'lrev',cl.rv,'ld',coalesce(ld.j,'[]')),'od',coalesce(od.j,'[]'),'on',coalesce(od.o28,0)) j
+    from plan_forecast_items i left join cn on cn.nm_id=i.nm_id left join ca on ca.nm_id=i.nm_id left join cl on cl.nm_id=i.nm_id left join od on od.nm_id=i.nm_id left join ld on ld.nm_id=i.nm_id left join products pr on pr.cabinet_id=p.cabinet_id and pr.nm_id=i.nm_id left join fa on fa.nm_id=i.nm_id left join ad on ad.nm_id=i.nm_id left join st on st.nm_id=i.nm_id where i.forecast_id=p.forecast_id),
   mg as (select g.nm_id, jsonb_build_object('q',g.qty,'mm',g.months,'d',g.daily,'ads',g.ads,'price',g.price,'drr',g.drr,'g',g.growth,'sd',g.supply_date,'ov',g.over,'fin',g.fin) j from plan_managed(p_plan) g)
   select jsonb_build_object('plan',to_jsonb(p)-'nms'-'totals','n',n,'today',v_today,'fin_to',v_fin,
+    'cmp',jsonb_build_object('nf',v_nf,'nt',v_fin,'nn',v_fin-v_nf+1,'lf',v_lf,'lt',v_lt,'min',v_min,'omin',(select (min(order_dt) at time zone 'Europe/Moscow')::date from orders where cabinet_id=p.cabinet_id),'all',(select coalesce(sum(buyouts) filter (where nm_id=any(p.nms)),0)>=0.95*coalesce(sum(buyouts),0) from plan_hist_daily where cabinet_id=p.cabinet_id and day between v_nf and v_fin),'lyd',(select coalesce(jsonb_agg(jsonb_build_array(z.day-v_lf,z.q) order by z.day),'[]') from (select day, sum(buyouts-returns) q from plan_hist_daily where cabinet_id=p.cabinet_id and day between v_lf and v_lt group by 1) z),'load',exists(select 1 from cabinets c left join sync_state z on z.cabinet_id=c.id and z.source='plan_hist' where c.id=p.cabinet_id and z.cursor->>'done_at' is null),'ly',v_ly),
     'fc',(select to_jsonb(f)-'prm' from plan_forecasts f where f.id=p.forecast_id),
     'items',(select jsonb_agg(it.j||jsonb_build_object('m',mg.j) order by (mg.j->>'q')::int desc, it.nm_id) from it join mg using(nm_id)),
     'versions',(select jsonb_agg(jsonb_build_object('id',f.id,'v',f.version,'at',f.created_at,'by',f.created_by,'asof',f.asof,'reason',f.reason,'algo',f.algo_version,'qty',(select sum(qty) from plan_forecast_items i where i.forecast_id=f.id),'rev',(select sum((fin->>'rev')::numeric) from plan_forecast_items i where i.forecast_id=f.id)) order by f.version desc) from plan_forecasts f where f.plan_id=p_plan),
@@ -217,6 +230,24 @@ begin
         price=case when v_f='price' then v_num else price end, ad_budget=case when v_f='ad_budget' then v_num when v_f='drr' then null else ad_budget end, target_drr=case when v_f='drr' then v_num else target_drr end, supply_date=case when v_f='supply_date' then v_new::date else supply_date end, updated_by=p_author, updated_at=now() where plan_id=p.id and nm_id=v_nm;
       if v_old is distinct from v_new then insert into plan_changes(plan_id,nm_id,field,old_value,new_value,reason,author) values(p.id,v_nm,v_f||case when v_f='qty' then ' '||(a->>'month') else '' end,v_old,v_new,v_reason,p_author); end if;
     end loop;
+  elsif p_action='qty_set' then   -- количество на весь период по артикулам: {"артикул": штуки или null}; null = как в автопрогнозе
+    if jsonb_typeof(a->'items') is distinct from 'object' then raise exception 'Не переданы количества'; end if;
+    for k,v_new in select key,nullif(btrim(value),'') from jsonb_each_text(a->'items') loop
+      v_nm := k::bigint; if not v_nm=any(p.nms) then raise exception 'Артикула % нет в этом плане',k; end if;
+      v_num := round(v_new::numeric); if v_num<0 or v_num>1e6 then raise exception 'Количество должно быть от 0 до 1 000 000'; end if;
+    end loop;
+    for v_nm,v_old,x in select g.nm_id,g.qty::text,g.over from plan_managed(p.id) g where a->'items' ? g.nm_id::text loop
+      v_new := nullif(btrim(a->'items'->>(v_nm::text)),''); v_num := round(v_new::numeric);
+      insert into plan_items(plan_id,nm_id) values(p.id,v_nm) on conflict do nothing;
+      if v_new is null then update plan_items set growth_pct=0, qty_month='{}', updated_by=p_author, updated_at=now() where plan_id=p.id and nm_id=v_nm;
+      else -- по месяцам делим как автопрогноз, а если его нет, поровну по дням; сумма месяцев точно равна вписанному числу
+        with ds as (select d->>'m' m, o::int i from plan_forecasts f, jsonb_array_elements(f.sources->'days') with ordinality t(d,o) where f.id=p.forecast_id),
+        q as (select ds.m, sum(i.daily[ds.i])::numeric q, count(*)::numeric n from ds join plan_forecast_items i on i.forecast_id=p.forecast_id and i.nm_id=v_nm group by 1),
+        c as (select m, round(v_num*sum(case when tq>0 then q/tq else n/tn end) over (order by m)) c from (select *, sum(q) over () tq, sum(n) over () tn from q) z)
+        update plan_items set qty_month=(select jsonb_object_agg(m, c-pc) from (select m,c,coalesce(lag(c) over (order by m),0) pc from c) y), updated_by=p_author, updated_at=now() where plan_id=p.id and nm_id=v_nm;
+      end if;
+      insert into plan_changes(plan_id,nm_id,field,old_value,new_value,reason,author) values(p.id,v_nm,'total',v_old,v_new,coalesce(nullif(v_reason,''),'Количество вписано в план'),p_author);
+    end loop;
   elsif p_action='plan_set' then
     v_f := a->>'field'; v_new := btrim(a->>'value');
     if v_f='growth' then if v_new::numeric<-90 or v_new::numeric>500 then raise exception 'Рост должен быть от −90%% до 500%%'; end if; v_old := p.growth_pct; update plans set growth_pct=v_new::numeric where id=p.id;
@@ -225,7 +256,9 @@ begin
     elsif v_f='name' then v_old := p.name; update plans set name=left(v_new,120) where id=p.id and v_new<>'';
     elsif v_f='manager' then v_old := p.manager; update plans set manager=nullif(left(v_new,80),'') where id=p.id; else raise exception 'Неизвестное поле'; end if;
     insert into plan_changes(plan_id,field,old_value,new_value,reason,author) values(p.id,v_f,v_old,v_new,v_reason,p_author);
-  elsif p_action='reforecast' then perform plan_make_forecast(p.id,p_author,v_reason);
+  elsif p_action='reforecast' then
+    if (a->>'all')::boolean then update plans set nms=(select array_agg(nm_id) from products where cabinet_id=v_cab) where id=p.id; end if;
+    perform plan_make_forecast(p.id,p_author,v_reason);
     insert into plan_changes(plan_id,field,old_value,new_value,reason,author) select p.id,'forecast',(max(version)-1)::text,max(version)::text,v_reason,p_author from plan_forecasts where plan_id=p.id;
   elsif p_action='review' then if p.status<>'draft' then raise exception 'На утверждение отправляют только черновик'; end if; update plans set status='review' where id=p.id; insert into plan_changes(plan_id,field,old_value,new_value,reason,author) values(p.id,'status',p.status,'review',coalesce(nullif(v_reason,''),'Отправлен на утверждение'),p_author);
   elsif p_action='approve' then if not p_owner then raise exception 'Утвердить план может только руководитель'; end if;
@@ -234,7 +267,7 @@ begin
   elsif p_action in ('archive','restore') then if not (p_owner or p.created_by=p_author) then raise exception 'Убрать в архив может руководитель или автор плана'; end if;
     update plans set status=case when p_action='archive' then 'archived' else 'draft' end where id=p.id; insert into plan_changes(plan_id,field,old_value,new_value,reason,author) values(p.id,'status',p.status,case when p_action='archive' then 'archived' else 'draft' end,coalesce(nullif(v_reason,''),case when p_action='archive' then 'В архив' else 'Из архива' end),p_author);
   else raise exception 'Неизвестное действие'; end if;
-  if p_action in ('item_set','reforecast') or (p_action='plan_set' and v_f='growth') then update plans set status='draft' where id=p.id and status in ('approved','review'); end if;
+  if p_action in ('item_set','qty_set','reforecast') or (p_action='plan_set' and v_f='growth') then update plans set status='draft' where id=p.id and status in ('approved','review'); end if;
   update plans set totals=plan_totals(p.id), updated_at=now() where id=p.id;
   return '{"ok":true}';
 end $f$;
@@ -251,5 +284,5 @@ create or replace function plan_local(p_action text, p_args jsonb) returns jsonb
 do $$ declare r record; begin for r in select oid::regprocedure s from pg_proc where pronamespace='public'::regnamespace and proname like 'plan\_%' loop execute 'revoke execute on function '||r.s||' from public, anon, authenticated'; end loop; end $$;
 
 -- расписание: загрузка истории (после первой загрузки раз в 30 минут) и ежемесячная проверка точности
--- select cron.alter_job((select jobid from cron.job where jobname='plan-history'), schedule := '*/30 * * * *');
+-- select cron.alter_job((select jobid from cron.job where jobname='plan-history'), schedule := '*/2 * * * *');  -- пока грузится история новых кабинетов; готовые кабинеты функция пропускает
 -- select cron.schedule('plan-backtest-monthly','20 3 25 * *','select plan_backtest_run(id) from cabinets where is_active');
