@@ -526,9 +526,9 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
   </div>
   <div class="bcview"><div class="bcleft">
   <div class="kzbox" id="kz-box" hidden>
-    <div class="kzhead"><div><b>Коды маркировки из «Честного знака»</b><span class="m">Скачайте в ЛК «Честного знака» коды в формате CSV или TXT (по одному коду в строке) и загрузите сюда. Каждый код — одна этикетка. Коды разложатся по размерам автоматически, если вы один раз укажете, какому размеру соответствует каждый GTIN.</span></div>
-      <label class="kzfile"><input type="file" id="kz-file" accept=".csv,.txt,text/plain,text/csv" multiple>Загрузить коды</label></div>
-    <div class="kzopts"><label>Стирка<select id="kz-wash"><option value="30">30°</option><option value="40">40°</option><option value="60">60°</option><option value="95">95°</option><option value="">без значков ухода</option></select></label><label>Дата производства<input id="kz-month" type="date"></label><span class="note" id="kz-info" style="margin:0"></span><button type="button" class="lnk" id="kz-clear" hidden>Убрать коды</button></div>
+    <div class="kzhead"><div><b>Коды маркировки из «Честного знака»</b><span class="m">Скачайте в ЛК «Честного знака» PDF с кодами маркировки и загрузите сюда, можно несколько файлов сразу. Каждый код — одна этикетка. Коды разложатся по размерам автоматически, если вы один раз укажете, какому размеру соответствует каждый GTIN.</span></div>
+      <label class="kzfile"><input type="file" id="kz-file" accept=".pdf,application/pdf,.csv,.txt,text/plain,text/csv" multiple>Загрузить PDF</label></div>
+    <div class="kzopts"><label>Стирка<select id="kz-wash"><option value="30">30°</option><option value="40">40°</option><option value="60">60°</option><option value="95">95°</option><option value="">без значков ухода</option></select></label><label>Дата производства<input id="kz-month" type="date"></label><span class="note" id="kz-info" style="margin:0"></span><button type="button" class="lnk" id="kz-clear" hidden>Убрать коды</button></div><p class="note" id="kz-warn" role="status" style="margin:6px 0 0;color:var(--red)" hidden></p>
     <div class="scroll"><table class="num" id="kz-gt"></table></div>
   </div>
   <div class="scroll stick"><table class="num" id="bc-table"></table></div></div>
@@ -3419,6 +3419,61 @@ function kzParse(text) {
   }
   return out;
 }
+/* КИЗ из PDF: текстом код в PDF целиком не печатают (нет криптохвоста), поэтому читаем сам квадратик DataMatrix.
+   Страница рисуется в картинку, квадрат ищем по сплошным левой и нижней сторонам, снимаем сетку модулей и расшифровываем (с проверкой контрольных сумм). */
+const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/", ZXING = "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js";
+function kzDmRead(at, n, m) { // at(строка, столбец) → чёрный ли модуль; n строк, m столбцов
+  const b = new ZXing.BitMatrix(m * 2, n * 2); for (let i = 0; i < n * 2; i++) for (let j = 0; j < m * 2; j++) if (at(i >> 1, j >> 1)) b.set(j, i); // 2 точки на модуль: с одной библиотека промахивается
+  try { return new ZXing.DataMatrixReader().decode({ getBlackMatrix: () => b }, new Map([[ZXing.DecodeHintType.PURE_BARCODE, true]])).getText(); } catch (e) { return null; }
+}
+function kzDmFind(img, thr) { // все DataMatrix на картинке → { found: [текст], bad: сколько квадратов не прочиталось }
+  const W = img.width, H = img.height, d = img.data, on = new Uint8Array(W * H), found = []; let bad = 0;
+  for (let i = 0, p = 0; i < on.length; i++, p += 4) on[i] = d[p] * 0.3 + d[p + 1] * 0.59 + d[p + 2] * 0.11 < thr ? 1 : 0;
+  const seen = new Uint8Array(W * H), st = new Int32Array(W * H);
+  for (let s0 = 0; s0 < on.length; s0++) {
+    if (!on[s0] || seen[s0]) continue;
+    let n = 0, x0 = W, x1 = 0, y0 = H, y1 = 0; st[n++] = s0; seen[s0] = 1;
+    while (n) { const q = st[--n], x = q % W, y = (q - x) / W; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(H - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(W - 1, x + 1); xx++) { const t = yy * W + xx; if (on[t] && !seen[t]) { seen[t] = 1; st[n++] = t; } } }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1; if (w < 30 || h < 30 || w / h > 1.12 || h / w > 1.12) continue;
+    const px = (fx, fy) => on[Math.min(H - 1, y0 + Math.floor(fy * h)) * W + Math.min(W - 1, x0 + Math.floor(fx * w))];
+    // четыре поворота: (u вправо, v вниз) в прямом положении → доли на картинке
+    const rot = [(u, v) => px(u, v), (u, v) => px(1 - v, u), (u, v) => px(1 - u, 1 - v), (u, v) => px(v, 1 - u)], e = 0.5 / Math.max(w, h);
+    const share = f => { let k = 0; for (let i = 0; i < 100; i++) k += f((i + 0.5) / 100); return k / 100; };
+    let cand = false, ok = null;
+    for (const g of rot) {
+      const inset = 0.01 + e; if (share(t => g(inset, t)) < 0.93 || share(t => g(t, 1 - inset)) < 0.93) continue; // сплошная «Г»
+      const runs = f => { let k = 0, pr = 0; for (let i = 0; i < 2000; i++) { const v = f((i + 0.5) / 2000); if (v && !pr) k++; pr = v; } return k; };
+      const top = runs(t => g(t, inset)), right = runs(t => g(1 - inset, t)); if (top < 5 || right < 5) continue; // сплошная рамка или рисунок
+      cand = true;
+      for (const N of new Set([top * 2, right * 2])) { const t = kzDmRead((i, j) => g((j + 0.5) / N, (i + 0.5) / N), N, N); if (t) { ok = t; break; } }
+      if (ok) break;
+    }
+    if (ok) found.push(ok); else if (cand) bad++;
+  }
+  return { found, bad };
+}
+async function kzPdfCodes(file, say) { // PDF → { codes: [строка кода], miss: [номера страниц, где код не прочитан] }
+  await loadJs(PDFJS + "pdf.min.js"); await loadJs(PDFJS + "pdf.worker.min.js"); await loadJs(ZXING);
+  const L = window.pdfjsLib; L.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js";
+  const task = L.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }), pdf = await task.promise, codes = [], miss = [];
+  const c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true });
+  try {
+    for (let p = 1; p <= pdf.numPages; p++) {
+      say(p, pdf.numPages); const pg = await pdf.getPage(p), v1 = pg.getViewport({ scale: 1 }), base = Math.min(5, 3600 / Math.max(v1.width, v1.height)); let best = { found: [], bad: 0 };
+      for (const [mul, thr] of [[1, 128], [1, 190], [1.6, 160], [0.6, 128]]) { // обычно хватает первого прохода
+        const vp = pg.getViewport({ scale: base * mul }); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+        await pg.render({ canvasContext: x, viewport: vp }).promise;
+        const r = kzDmFind(x.getImageData(0, 0, c.width, c.height), thr); if (r.found.length > best.found.length || (r.found.length === best.found.length && r.bad < best.bad) || !best.found.length) best = r;
+        if (best.found.length && !best.bad) break;
+      }
+      const good = best.found.map(t => t.replace(/^(\]d2|\x1d)+/, "")).filter(t => /^01\d{14}21/.test(t));
+      codes.push(...good); if (!good.length || best.bad || good.length < best.found.length) miss.push(p);
+      pg.cleanup(); if (p % 5 === 0) await new Promise(r => setTimeout(r));
+    }
+  } finally { task.destroy(); c.width = c.height = 1; }
+  return { codes, miss };
+}
 const kzText = c => "^FNC1" + c.replace(/\^/g, "^094").replace(/\x1d/g, "^FNC1");
 function kzLabels() { const m = kzMap(), by = new Map(bcCalc().map(r => [r.k, r])); return KZ.codes.map(x => ({ ...x, r: by.get(m[x.gtin]) })).filter(x => x.r); }
 function renderKz() {
@@ -3429,6 +3484,7 @@ function renderKz() {
   const m = kzMap(), all = bcCalc(), opts = sel2 => `<option value="">— какой размер? —</option>` + all.map(r => `<option value="${esc(r.k)}"${r.k === sel2 ? " selected" : ""}>${esc(r.vc)} · ${esc(r.ts || "без размера")}</option>`).join("");
   const ok = kzLabels().length;
   $("kz-info").textContent = KZ.codes.length ? `Загружено кодов: ${fmt(KZ.codes.length)} · этикеток к печати: ${fmt(ok)}` + (ok < KZ.codes.length ? ` · без размера: ${fmt(KZ.codes.length - ok)}` : "") : "Коды не загружены.";
+  $("kz-warn").textContent = KZ.warn || ""; $("kz-warn").hidden = !KZ.warn;
   $("kz-clear").hidden = !KZ.codes.length;
   $("kz-gt").innerHTML = g.size ? `<thead><tr><th>GTIN из «Честного знака»</th><th>Кодов</th><th>Размер на этикетке</th></tr></thead><tbody>` + [...g].map(([gt, n]) => `<tr><td style="text-align:left" class="bccode">${gt}</td><td>${fmt(n)}</td><td style="text-align:left"><select class="kzsel" data-g="${gt}">${opts(m[gt])}</select></td></tr>`).join("") + "</tbody>" : "";
   $("bc-cnt").textContent = fmt(ok);
@@ -3438,9 +3494,23 @@ if (sel.bcKind) $("bc-kind").value = sel.bcKind;
 for (const r of document.querySelectorAll('input[name="bckind"]')) { r.checked = r.value === $("bc-kind").value; r.addEventListener("change", () => { if (!r.checked) return; $("bc-kind").value = r.value; $("bc-kind").dispatchEvent(new Event("change")); }); } if (sel.kzWash != null) $("kz-wash").value = sel.kzWash;
 $("kz-wash").addEventListener("change", () => { sel.kzWash = $("kz-wash").value; save(); bcPreview(); });
 $("kz-month").addEventListener("change", bcPreview);
-$("kz-file").addEventListener("change", async e => { const add = []; for (const f of e.target.files) add.push(...kzParse(await f.text())); const have = new Set(KZ.codes.map(x => x.code)); KZ.codes.push(...add.filter(x => !have.has(x.code))); e.target.value = "";
-  if (!add.length) $("kz-info").textContent = "В файле не нашлось кодов маркировки. Нужен CSV или TXT, где в каждой строке код, который начинается с 01…"; else { renderKz(); bcPreview(); } });
-$("kz-clear").addEventListener("click", () => { KZ.codes = []; renderKz(); bcPreview(); });
+$("kz-file").addEventListener("change", async e => {
+  const inp = e.target, files = [...inp.files]; if (!files.length) return; const add = [], warn = []; inp.disabled = true; $("bc-pdf").disabled = true; $("kz-warn").hidden = true;
+  for (const f of files) {
+    try {
+      if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") {
+        const r = await kzPdfCodes(f, (p, n) => { $("kz-info").textContent = `Читаю «${f.name}»: страница ${p} из ${n}…`; });
+        add.push(...r.codes.map(c => ({ code: c, gtin: c.slice(2, 16) })));
+        if (!r.codes.length) warn.push(`В файле «${f.name}» не нашлось кодов маркировки. Нужен PDF из «Честного знака», где напечатаны квадратные коды.`);
+        else if (r.miss.length) warn.push(`«${f.name}»: код не прочитан на страницах ${r.miss.slice(0, 20).join(", ")}${r.miss.length > 20 ? ` и ещё ${r.miss.length - 20}` : ""}. Этикеток для них не будет.`);
+      } else { const t = kzParse(await f.text()); add.push(...t); if (!t.length) warn.push(`В файле «${f.name}» не нашлось кодов маркировки.`); }
+    } catch (err) { warn.push(err && err.name === "PasswordException" ? `Файл «${f.name}» защищён паролем.` : `Не получилось прочитать «${f.name}»: ${(err && err.message) || err}`); }
+  }
+  inp.value = ""; inp.disabled = false; $("bc-pdf").disabled = false;
+  const have = new Set(KZ.codes.map(x => x.code)); let dup = 0; for (const x of add) { if (have.has(x.code)) { dup++; continue; } have.add(x.code); KZ.codes.push(x); }
+  if (dup) warn.push(`Повторяющихся кодов пропущено: ${fmt(dup)}.`);
+  KZ.warn = warn.join(" "); renderKz(); bcPreview(); });
+$("kz-clear").addEventListener("click", () => { KZ.codes = []; KZ.warn = ""; renderKz(); bcPreview(); });
 $("kz-gt").addEventListener("change", e => { const s2 = e.target.closest(".kzsel"); if (!s2) return; const m = kzMap(); if (s2.value) m[s2.dataset.g] = s2.value; else delete m[s2.dataset.g]; kzMapSet(m); renderKz(); bcPreview(); });
 const kzMonth = () => { const v = $("kz-month").value || localISO(new Date()), [y, mo, d] = v.split("-"); return `${d}.${mo}.${y}`; }; // фактическая дата, по умолчанию — сегодня
 const madeIn = c => { c = (c || "Кыргызстан").trim(); const L = { "Кыргызстан": "Кыргызстане", "Киргизия": "Киргизии", "Россия": "России", "Казахстан": "Казахстане", "Узбекистан": "Узбекистане", "Китай": "Китае", "Турция": "Турции", "Беларусь": "Беларуси" }; return L[c] ? "Сделано в " + L[c] : "Страна: " + c; };
