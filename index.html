@@ -92,6 +92,7 @@ nav a[aria-current=page]{color:var(--ink);border-color:var(--teal)}
     </div>
     <nav class="subnav" id="subnav" aria-label="Подразделы" hidden>
       <a href="#finance" data-g="fin" data-v="finance">Отчёт</a>
+      <a href="#arts" id="nav-arts" data-g="fin" data-v="arts">Артикулы за период</a>
       <a href="#unit" id="nav-unit" data-g="fin" data-v="unit">Юнит-экономика</a>
       <a href="#season" id="nav-season" data-g="sales" data-v="season">План продаж</a>
       <a href="#pulse" id="nav-pulse" data-g="sales" data-v="pulse">РНП</a>
@@ -594,6 +595,14 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 <section id="v-control" hidden>
 </section>
 <section id="v-unit" hidden>
+</section>
+<section id="v-arts" hidden>
+  <h1 class="lead" style="font-size:22px;line-height:1.3">Артикулы за период</h1>
+  <p class="sub" id="arp-sub"></p>
+  <div class="arpf" id="arp-f"></div>
+  <div class="tools"><label>Поиск<input type="search" id="arp-q" placeholder="Артикул или название"></label><label>Категория<select id="arp-cat"><option value="">Все категории</option></select></label></div>
+  <div class="scroll" id="arp-w"><table class="goods num" id="arp-table"></table></div>
+  <p class="note">Нажмите на артикул, чтобы увидеть размеры, или на заголовок столбца, чтобы отсортировать. Реализовано = продажи − возвраты. % выкупа = реализовано ÷ доставки. % ДРР — реклама ÷ выручка до СПП. Операционная прибыль = к перечислению − логистика − штрафы − приёмка − хранение − реклама − себестоимость − налог 2%, как «Прибыль» в разделе «Отчёт». Штрафы, у которых WB не указал товар, в таблицу не попадают. Прибыль размеров в сумме может немного отличаться от прибыли артикула из-за расчёта налога.</p>
 </section>
 </main>
 
@@ -1188,6 +1197,66 @@ function renderGoods() {
     gTot() + "</tbody>";
   renderPlan();
 }
+/* ---------- «Артикулы за период»: таблица как в Excel Эка за любые год, месяцы и недели ---------- */
+const AP = { cab: null, year: null, wks: new Set(), all: true, sort: null, open: new Set(), cache: new Map(), busy: new Set(), more: false };
+const AP_COLS = [["dq", "Доставки", 1], ["rq", "Возвраты"], ["sq", "Реализо­вано, шт."], ["by", "% выкупа", 1], ["lg", "Логистика"], ["pen", "Штрафы"], ["st", "Хранение"], ["ads", "Реклама"], ["au", "Реклама на ед.", -1], ["dr", "% ДРР", -1], ["np", "Операц. прибыль", 1], ["nu", "Прибыль на ед.", 1]];
+const apDer = o => { const q = N(o.sq), ad = N(o.ads); return { ...o, by: N(o.dq) > 0 ? q / N(o.dq) * 100 : null, au: ad > 0 && q > 0 ? ad / q : null, dr: ad > 0 && N(o.rev) > 0 ? ad / N(o.rev) * 100 : null, nu: q > 0 ? N(o.np) / q : null }; };
+const apShow = (k, o) => o[k] == null ? "" : k === "by" || k === "dr" ? pf(o[k]) : k === "ads" && !N(o.ads) ? "" : fmt(o[k]);
+// цвет — место значения среди показанных артикулов: худшее красное, середина жёлтая, лучшее зелёное
+function apHeat(vals, dir) {
+  const s = vals.filter(v => v != null).map(Number).sort((a, b) => a - b), n = s.length - 1;
+  return v => { if (v == null || n < 2 || s[0] === s[n]) return ""; let i = (s.indexOf(Number(v)) + s.lastIndexOf(Number(v))) / 2 / n; if (dir < 0) i = 1 - i;
+    return ` style="background:${i < .5 ? `color-mix(in srgb,var(--hy) ${Math.round(i * 200)}%,var(--hr))` : `color-mix(in srgb,var(--hg) ${Math.round(i * 200 - 100)}%,var(--hy))`}"`; };
+}
+const apWeeks = () => weeksOf(sel.cab).map(w => ({ wk: w.period_from, to: w.period_to, m: monthOf(w) })).sort((a, b) => a.wk < b.wk ? -1 : 1);
+const apWkNo = d => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + 3); return Math.floor((x - Date.UTC(x.getUTCFullYear(), 0, 1)) / 6048e5) + 1; };
+async function apLoad(cab, wks, key) {
+  AP.busy.add(key);
+  try { AP.cache.set(key, { at: Date.now(), d: await caApi("art_period", { cab, wks }) }); } catch (e) { AP.cache.set(key, { at: Date.now(), err: String(e?.message || e) }); }
+  AP.busy.delete(key); renderArts();
+}
+function renderArts() {
+  if ($("v-arts").hidden) return;
+  const all = apWeeks(), T = $("arp-table");
+  if (!all.length) { $("arp-f").innerHTML = ""; $("arp-sub").textContent = ""; T.innerHTML = `<tbody><tr><td class="m">${live ? "Отчётов WB по этому кабинету пока нет." : "Загружаю…"}</td></tr></tbody>`; return; }
+  const years = [...new Set(all.map(w => w.m.slice(0, 4)))].sort();
+  if (AP.cab !== sel.cab) { AP.cab = sel.cab; AP.year = null; AP.open.clear(); $("arp-q").value = ""; $("arp-cat").value = ""; }
+  if (!years.includes(AP.year)) { AP.year = years.at(-1); AP.all = true; }
+  const yw = all.filter(w => w.m.startsWith(AP.year)), have = new Set(yw.map(w => w.wk));
+  AP.wks = AP.all ? have : new Set([...AP.wks].filter(w => have.has(w))); if (!AP.wks.size) { AP.wks = have; AP.all = true; }
+  const btn = (k, v, on, txt, tip = "") => `<button type="button" data-${k}="${v}" aria-pressed="${on}"${tip ? ` title="${tip}"` : ""}>${txt}</button>`, months = [...new Set(yw.map(w => w.m))];
+  $("arp-f").innerHTML = `<div class="arpr"><i>Год</i>${years.map(y => btn("y", y, y === AP.year, y)).join("")}</div>` +
+    `<div class="arpr"><i>Месяц</i>${btn("all", 1, AP.all, "Все")}${months.map(m => { const l = yw.filter(w => w.m === m); return btn("m", m, l.every(w => AP.wks.has(w.wk)), MONTHS[Number(m.slice(5)) - 1]); }).join("")}</div>` +
+    `<div class="arpr"><i>Неделя</i><button type="button" data-more aria-expanded="${AP.more}">${AP.more ? "Скрыть недели" : "Выбрать недели"}</button>${AP.more ? yw.map(w => btn("w", w.wk, AP.wks.has(w.wk), `<b>${apWkNo(w.wk)}</b> ${d2(w.wk)}–${d2(w.to)}`)).join("") : ""}</div>`;
+  const wks = [...AP.wks].sort(), key = sel.cab + "|" + wks.join(), c = AP.cache.get(key), nWk = `${wks.length} ${wks.length % 10 === 1 && wks.length % 100 !== 11 ? "неделя" : [2, 3, 4].includes(wks.length % 10) && ![12, 13, 14].includes(wks.length % 100) ? "недели" : "недель"}`;
+  const last = yw.find(w => w.wk === wks.at(-1));
+  $("arp-sub").textContent = `Выбрано: ${nWk}, с ${d2(wks[0])} по ${d2(last.to)}. Отчёты WB по этому кабинету загружены с ${d2(all[0].wk)}.${all[0].wk.slice(0, 4)}.` + (c?.d?.nost ? ` За ${c.d.nost} нед. хранение по товарам ещё загружается, прибыль за них пока выше настоящей.` : "");
+  if ((!c || Date.now() - c.at > 9e5) && live && !AP.busy.has(key)) apLoad(sel.cab, wks, key);
+  $("arp-w").classList.toggle("apwait", !c);
+  if (!c) { if (!T.rows.length || T.dataset.cab !== sel.cab) { T.dataset.cab = sel.cab; T.innerHTML = `<tbody><tr><td class="m">Загружаю артикулы…</td></tr></tbody>`; } return; }
+  T.dataset.cab = sel.cab;
+  if (c.err) { T.innerHTML = `<tbody><tr><td class="m">Не удалось загрузить: ${esc(c.err)} <button type="button" class="btn2" data-retry>Повторить</button></td></tr></tbody>`; return; }
+  const subj = {}; for (const r of [...(data.prices || []), ...(data.dims || [])]) if (r.cabinet_id === sel.cab && r.subject) subj[r.nm_id] = r.subject;
+  const cat = r => subj[r.nm] || "Без категории", rows0 = (c.d.rows || []).map(apDer), cSel = $("arp-cat"), was = cSel.value, cats = [...new Set(rows0.map(cat))].sort((a, b) => a.localeCompare(b, "ru"));
+  cSel.innerHTML = `<option value="">Все категории (${rows0.length})</option>` + cats.map(x => `<option value="${esc(x)}">${esc(x)} (${rows0.filter(r => cat(r) === x).length})</option>`).join(""); cSel.value = cats.includes(was) ? was : "";
+  const q = $("arp-q").value.trim().toLowerCase(), rows = rows0.filter(r => (!cSel.value || cat(r) === cSel.value) && (!q || `${r.vc} ${r.title} ${r.nm}`.toLowerCase().includes(q)));
+  const [sk, sd] = AP.sort || ["np", 1]; rows.sort((a, b) => a[sk] == null ? (b[sk] == null ? 0 : 1) : b[sk] == null ? -1 : (Number(b[sk]) - Number(a[sk])) * sd);
+  const heat = AP_COLS.map(([k, , d]) => d ? apHeat(rows.map(r => r[k]), d) : () => "");
+  T.innerHTML = `<thead><tr class="arpg"><th class="g1">Артикул, размер</th><th class="g2" colspan="4">Движение товара в штуках</th><th class="g3" colspan="6">Удержания Wildberries, сом</th><th class="g4" colspan="2">Прибыль, сом</th></tr><tr><th>Артикул продавца</th>${AP_COLS.map(([k, n]) => `<th aria-sort="${sk === k ? sd > 0 ? "descending" : "ascending" : "none"}"><button type="button" data-k="${k}">${n}${sk === k ? sd > 0 ? " ↓" : " ↑" : ""}</button></th>`).join("")}</tr></thead><tbody>` +
+    (rows.map(r => { const op = AP.open.has(String(r.nm));
+      return `<tr class="clk gart" data-nm="${esc(r.nm)}" tabindex="0" aria-expanded="${op}"><td><div class="pa">${(data.photos || {})[r.nm] ? `<img src="${data.photos[r.nm]}" alt="" loading="lazy">` : '<span class="noimg"></span>'}<div><span class="t">${esc(r.vc || r.nm)} <span class="chev">${op ? "▾" : "▸"}</span>${r.nop ? '<span class="tag">нет себестоимости</span>' : ""}</span><span class="m">WB ${esc(r.nm)}</span></div></div></td>${AP_COLS.map(([k], i) => `<td${heat[i](r[k])}>${apShow(k, r)}</td>`).join("")}</tr>` +
+        (op ? (r.sz || []).map(apDer).sort((a, b) => String(a.ts).localeCompare(String(b.ts), "ru", { numeric: true })).map(z => `<tr class="sub szr"><td style="text-align:left;padding-left:56px">${artSize(z)}</td>${AP_COLS.map(([k]) => `<td${(k === "np" || k === "nu") && N(z[k]) < 0 ? ' class="neg"' : ""}>${apShow(k, z)}</td>`).join("")}</tr>`).join("") : ""); }).join("") || `<tr><td colspan="13" class="m">Нет артикулов по этому отбору.</td></tr>`) + "</tbody>";
+}
+$("arp-f").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const D = b.dataset;
+  if ("more" in D) AP.more = !AP.more; else if (D.y) { AP.year = D.y; AP.all = true; } else if (D.all) AP.all = true;
+  else { const l = D.w ? [D.w] : apWeeks().filter(w => w.m === D.m).map(w => w.wk);   // при «Все» первый выбор оставляет только его, дальше — добавляет или убирает
+    if (AP.all) { AP.wks = new Set(l); AP.all = false; } else { const s = new Set(AP.wks), on = l.every(w => s.has(w)); l.forEach(w => on ? s.delete(w) : s.add(w)); AP.wks = s; AP.all = !s.size || s.size === apWeeks().filter(w => w.m.startsWith(AP.year)).length; } }
+  const f = Object.entries(D)[0]; renderArts(); document.querySelector(`#arp-f [data-${f[0]}="${f[1]}"]`)?.focus(); });
+$("arp-table").addEventListener("click", e => { if (e.target.closest("a")) return; if (e.target.closest("[data-retry]")) { AP.cache.clear(); return renderArts(); }
+  const h = e.target.closest("[data-k]"); if (h) { const [k, d] = AP.sort || ["np", 1]; AP.sort = k === h.dataset.k ? [k, -d] : [h.dataset.k, 1]; renderArts(); $("arp-table").querySelector(`[data-k="${h.dataset.k}"]`)?.focus(); return; }
+  const tr = e.target.closest("tr.gart"); if (!tr) return; const nm = tr.dataset.nm; if (AP.open.has(nm)) AP.open.delete(nm); else AP.open.add(nm); renderArts(); $("arp-table").querySelector(`tr[data-nm="${nm}"]`)?.focus({ preventScroll: true }); });
+$("arp-table").addEventListener("keydown", e => { if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches("tr.gart")) return; e.preventDefault(); e.target.click(); });
+$("arp-q").addEventListener("input", renderArts); $("arp-cat").addEventListener("change", renderArts);
 const plOpen = new Set(), plOn = new Set(), plLossIn = new Set(); let plRisk = false, plArts = new Map(), plSizeRows = () => "", plList = [];
 function renderPlan() {
   const L = Math.max(1, N($("pl-lead").value) || 21), C = Math.max(1, N($("pl-cover").value) || 30);
@@ -3633,7 +3702,7 @@ const setCode = c => { try { c ? localStorage.setItem("sl-code", c) : localStora
 (() => { const u = new URL(location.href), k = u.searchParams.get("k"); if (k) { setCode(k.trim()); u.searchParams.delete("k"); history.replaceState(null, "", u.pathname + (u.search || "") + u.hash); } })();
 // пока вкладка открыта и видна — раз в 2 минуты отмечаемся на сервере («на сайте сейчас» в Доступах)
 async function remote(action, args = {}) {
-  const r = await fetch(action.startsWith("cabinet_") ? API_URL.replace(/app-api$/, "cabinet-admin") : action.startsWith("card_") ? API_URL.replace(/app-api$/, "card-api") : action.startsWith("apl_") ? API_URL.replace(/app-api$/, "appeal-api") : API_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) });
+  const r = await fetch(action.startsWith("cabinet_") ? API_URL.replace(/app-api$/, "cabinet-admin") : action.startsWith("card_") ? API_URL.replace(/app-api$/, "card-api") : action.startsWith("apl_") ? API_URL.replace(/app-api$/, "appeal-api") : action.startsWith("art_") ? API_URL.replace(/app-api$/, "art-api") : API_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { setCode(""); showGate(j.error || "Код не подходит"); throw new Error(j.error || "нет доступа"); }
   if (!r.ok) throw new Error(j.error || "ошибка " + r.status);
@@ -3681,6 +3750,7 @@ async function api(action, a) {
     case "comp_match_add": return sqlCall(`select comp_match_add(${sq(a.cab)}::uuid, ${Number(a.own)}, ${Number(a.comp)}) as data`);
     case "compensations": return sqlCall(`select app_compensations(${sq(a.cab)}::uuid, ${sq(a.from)}::date, ${sq(a.to)}::date) as data`);
     case "product_sizes": return sqlCall(`select app_product_sizes(${sq(a.cab)}::uuid, ${sq(a.from)}::date, ${sq(a.to)}::date) as data`);
+    case "art_period": return sqlCall(`select app_article_period(${sq(a.cab)}::uuid, array[${a.wks.map(sq).join(",")}]::date[]) as data`);
     case "card_list": return sqlCall(`select app_card_list(${sq(a.cab)}::uuid) as data`);
     case "card_analysis": return sqlCall(`select app_card_analysis(${sq(a.cab)}::uuid, ${Number(a.nm)}) as data`);
     case "cabinet_list": return sqlCall(`select cabinet_admin_list() as data`);
@@ -4482,7 +4552,7 @@ const ICO = {
   arrow: '<path d="M7 17L17 7M9 7h8v8"/>',
 };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k] || ICO.bars}</svg>`;
-const NAVS = [["obzor", "Главная", "home"], "Финансы", ["finance", "Отчёт", "file"], ["unit", "Юнит-экономика", "target"], "Продажи", ["season", "План продаж", "target"], ["pulse", "РНП", "pulse"], ["goods", "Анализ конкурентов", "eye", "comp"], ["ads", "Реклама", "mega"], "Товары", ["goods", "Остатки", "box", "stock"], ["goods", "Анализ карточки", "target", "card"], ["goods", "Отзывы", "chat", "reviews"], ["goods", "Ошибки упаковки", "check", "control"], ["supply", "Поставки", "truck"], "Документы", ["appeal", "Обращения", "chat"]];
+const NAVS = [["obzor", "Главная", "home"], "Финансы", ["finance", "Отчёт", "file"], ["arts", "Артикулы за период", "layers"], ["unit", "Юнит-экономика", "target"], "Продажи", ["season", "План продаж", "target"], ["pulse", "РНП", "pulse"], ["goods", "Анализ конкурентов", "eye", "comp"], ["ads", "Реклама", "mega"], "Товары", ["goods", "Остатки", "box", "stock"], ["goods", "Анализ карточки", "target", "card"], ["goods", "Отзывы", "chat", "reviews"], ["goods", "Ошибки упаковки", "check", "control"], ["supply", "Поставки", "truck"], "Документы", ["appeal", "Обращения", "chat"]];
 function buildMobileNav() {
   const tb = document.createElement("div"); tb.className = "tabbar"; tb.setAttribute("role", "navigation"); tb.setAttribute("aria-label", "Разделы");
   tb.innerHTML = `<a href="#finance" data-v="finance">${ico("file")}Финансы</a><a href="#goods" data-v="goods" data-sub="stock">${ico("box")}Товары</a><a href="#obzor" data-v="obzor" class="tbc"><span class="o">${ico("home")}</span>Главная</a><a href="#pulse" data-v="pulse">${ico("pulse")}РНП</a><button type="button" id="tb-more" aria-expanded="false" aria-controls="drawer">${ico("menu")}Ещё</button>`;
@@ -4529,7 +4599,7 @@ function decorateKpis() { markNotes();
   }
 }
 
-const VIEWS = ["obzor", "finance", "pulse", "season", "goods", "ads", "supply", "appeal", "links", "control", "unit"];
+const VIEWS = ["obzor", "finance", "pulse", "season", "goods", "ads", "supply", "appeal", "links", "control", "unit", "arts"];
 sel.sub = sel.sub || {};
 function buildSubnav() {
   for (const v of VIEWS) {
@@ -5077,7 +5147,7 @@ let ppT = 0; $("v-season").addEventListener("input", e => { const t = e.target, 
 $("v-season").addEventListener("submit", async e => { if (e.target.id !== "pp-inf") return; e.preventDefault(); const f = e.target, b = f.querySelector(".save"); b.disabled = true; $("pp-iner").textContent = "";
   try { await ppApi("input_set", { cab: f.dataset.cab, nm: Number(f.dataset.nm), key: f.key.value, value: f.value.value }); $("pp-iner").className = "pp-ok"; $("pp-iner").textContent = "Сохранено. Нажмите «Пересчитать прогноз», чтобы данные вошли в расчёт."; } catch (x) { $("pp-iner").className = "pperr"; $("pp-iner").textContent = String(x.message || x); } b.disabled = false; });
 function renderPP() { if ($("v-season").hidden) return; if (PP.cab !== sel.cab) { PP.cab = sel.cab; PP.edits = {}; Object.assign(PP.ov, { q: "", s: "", m: "", a: "", st: "" }); Object.assign(PP.f, { q: "", s: "", k: "", st: "" }); if (live && PP.list && PP.tab !== "old") ppLoad(); if (PP.nw && PP.nw.cab !== sel.cab) PP.nw = null; } if (PP.tab === "old") return ppRender(); if (PP.nw) return; const S = ppPlan(); if (!PP.list || (PP.id[sel.cab] === undefined)) { if (live) ppLoad(); ppRender(); } else if (!Object.keys(PP.edits).length) { ppRender(); if (PP.id[sel.cab] && !S) ppLoad(); } }
-const VG = { obzor: "obzor", finance: "fin", unit: "fin", pulse: "sales", season: "sales", ads: "sales", goods: "goods", supply: "sup", control: "goods", appeal: "appeal", links: "appeal" };
+const VG = { obzor: "obzor", finance: "fin", arts: "fin", unit: "fin", pulse: "sales", season: "sales", ads: "sales", goods: "goods", supply: "sup", control: "goods", appeal: "appeal", links: "appeal" };
 const goodsSub = () => { const k = (sel.sub || {}).goods; return ["comp", "stock", "card", "reviews", "control"].includes(k) ? k : "stock"; };
 function markGroups(v) {
   const g = v === "goods" && goodsSub() === "comp" ? "sales" : VG[v] || "obzor", sn = $("subnav"); let any = false;
@@ -5127,7 +5197,7 @@ function route() {
   markGroups(v); render(); markMobileNav(v); decorateKpis();
   if (h === "plan") { DP.mode = "auto"; dpApply(); setTimeout(() => { const el = $("plan"); if (el) scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + scrollY - hhPx()), behavior: "smooth" }); }, 80); } else spySub();
 }
-function render() { fillSelectors(); renderObzor(); renderFinance(); renderPulse(); renderGoods(); renderPlan(); renderStock(); renderCard(); renderAds(); renderFeedback(); renderComp(); renderSeason(); renderPP(); renderPlanPulse(); renderRegions(); renderExtra(); renderPrcInfo(); renderControl(); renderSupply(); dpApply(); renderAppeals(); renderLinks(); renderRecon(); renderOrders(); fillUnitArts(); calcUnit(); fillPdfPer(); if (typeof decorateKpis === "function") decorateKpis(); if (typeof setHH === "function") requestAnimationFrame(setHH); }
+function render() { fillSelectors(); renderObzor(); renderFinance(); renderPulse(); renderGoods(); renderArts(); renderPlan(); renderStock(); renderCard(); renderAds(); renderFeedback(); renderComp(); renderSeason(); renderPP(); renderPlanPulse(); renderRegions(); renderExtra(); renderPrcInfo(); renderControl(); renderSupply(); dpApply(); renderAppeals(); renderLinks(); renderRecon(); renderOrders(); fillUnitArts(); calcUnit(); fillPdfPer(); if (typeof decorateKpis === "function") decorateKpis(); if (typeof setHH === "function") requestAnimationFrame(setHH); }
 
 // данные приходят по одному кабинету: пока новый загружается, на экране остаётся прежний (sel.cab меняется вместе с данными)
 $("cab").addEventListener("change", e => { setPrefCab(e.target.value); cabBtnSync(); loadLive(e.target.value); });
@@ -6138,6 +6208,13 @@ dialog.ppd{width:min(980px,calc(100vw - 24px));max-height:calc(100dvh - 32px);bo
 .pplist{margin:6px 0;padding-left:18px}.pplist li{margin:4px 0}
 @media(max-width:900px){.pptabs{flex-wrap:nowrap;overflow-x:auto}.ppgr{grid-template-columns:repeat(2,minmax(0,1fr))}.ppk .v{font-size:20px}}
 @media(max-width:560px){.ppbar label{flex:1 1 140px}.ppbar select,.ppbar input{width:100%}.ppt td:first-child{min-width:150px}.ppdb,.ppdh{padding-left:14px;padding-right:14px}}
+#v-arts{--hr:light-dark(#f2a097,#7d322c);--hy:light-dark(#fbe9a3,#66591f);--hg:light-dark(#8fd0a5,#23693f)}
+.arpf{display:grid;gap:8px;margin:18px 0 4px}.arpr{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.arpr>i{font-style:normal;font-size:14px;color:var(--mut);width:66px}
+.arpr button{min-height:38px;border:1px solid var(--rule);background:transparent;color:var(--ink);border-radius:10px;padding:4px 12px;font:inherit;font-size:14px;cursor:pointer}.arpr button[aria-pressed=true]{background:var(--soft);border-color:var(--teal);color:var(--teal);font-weight:600}.arpr [data-w]{font-size:13px;padding:4px 9px;font-weight:400!important}
+#arp-w{margin-top:14px;transition:opacity .15s}#arp-w.apwait{opacity:.5}#arp-table,#arp-table .szr td{font-size:13px}#arp-table th{text-transform:none;letter-spacing:0}#arp-table th,#arp-table td{padding:9px 6px}#arp-table td{white-space:nowrap}#arp-table td:first-child{min-width:176px;padding-left:14px;white-space:normal}
+#arp-table .arpg th{color:#fff!important;text-align:center;font-size:13px;border-right:2px solid var(--panel,var(--bg))}#arp-table .arpg .g1{background:#0a3d3f!important}#arp-table .arpg .g2{background:#0b5d63!important}#arp-table .arpg .g3{background:#6d4f16!important}#arp-table .arpg .g4{background:#0b6b3a!important}
+#arp-table th button{all:unset;cursor:pointer;font-size:12px;line-height:1.25}#arp-table th button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+@media(max-width:760px){.arpr>i{width:100%}#arp-table td:first-child,#arp-table th:first-child{min-width:130px;max-width:130px;padding-left:8px}#arp-table .pa img,#arp-table .noimg{display:none}#arp-table .szr td:first-child{padding-left:16px!important}}
 </style>
 </body>
 </html>
