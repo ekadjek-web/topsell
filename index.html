@@ -523,7 +523,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
   <div class="spf" id="kq-filter" role="tablist"></div>
   <div id="kq-list" class="kqlist"></div>
   <div class="kqbox" id="kq-gt"><div class="kzhead"><div><b>GTIN по размерам</b><span class="m" id="kq-gt-s"></span></div>
-    <div class="kqgb"><button type="button" class="lnk" id="kq-gt-dl">Скачать таблицу</button><label class="kzfile cqro"><input type="file" id="kq-gt-up" accept=".xlsx">Загрузить Excel</label></div></div><p class="note" id="kq-gt-st" role="status" style="margin:8px 0 0"></p></div>
+    <div class="kqgb"><button type="button" class="lnk" id="kq-gt-dl">Скачать таблицу</button><label class="kzfile cqro"><input type="file" id="kq-gt-up" accept=".xlsx">Загрузить Excel</label></div></div><p class="note" id="kq-gt-st" role="status" style="margin:8px 0 0"></p><div id="kq-tk"></div></div>
 </div>
 <div id="dp-bc" hidden>
   <h2>Баркоды — этикетки для товара <span class="cnt" id="bc-cnt">0</span></h2>
@@ -3381,8 +3381,62 @@ function renderKiz() {
   $("kq-filter").innerHTML = tabs.map(([k, l, x]) => `<button type="button" role="tab" data-t="${k}" aria-selected="${k === kqTab}">${l} <b>${x.length}</b></button>`).join("");
   const list = tabs.find(t => t[0] === kqTab)[2], by = new Map(all.map(r => [r.k, r])), g = kqGtin();
   $("kq-list").innerHTML = list.length ? list.map(o => kqCard(o, by, g)).join("") : `<p class="empty">${!kqMine() ? "Загружаю заявки…" : KQ.err ? "Заявки не загрузились." : kqTab === "open" ? "Заявок в работе нет." : "Здесь пока пусто."}</p>`;
-  const have = all.filter(r => g.has(r.k)).length; $("kq-gt-s").textContent = `Указан у ${fmt(have)} из ${fmt(all.length)} размеров. GTIN берётся из карточек товара в «Текшер», WB его не отдаёт. Скачайте таблицу, впишите GTIN и загрузите обратно.`;
+  const have = all.filter(r => g.has(r.k)).length; $("kq-gt-s").textContent = `Указан у ${fmt(have)} из ${fmt(all.length)} размеров. GTIN берётся из карточек товара в «Текшер», WB его не отдаёт. Проще всего: в «Текшер» на вкладке «Товары» нажмите «Выгрузить в Excel» и загрузите этот файл сюда, сайт сам найдёт размеры. Заказать коды можно только на карточки со статусом «Опубликован». Можно и вручную: скачайте таблицу, впишите GTIN и загрузите обратно.`;
+  kqTkRender();
 }
+/* Выгрузка товаров из «Текшер»: сопоставление с размерами WB по номеру модели, цвету и размеру.
+   Записываются только однозначные совпадения, остальное показывается на проверку */
+let kqTk = null;
+const TK_COL = [["бордо", /бордо|бургунд|марсал/], ["шоколад", /шоколад/], ["корич", /корич/], ["графит", /графит/], ["серебр", /серебр/], ["сер", /сер(?!ебр)/], ["син", /син/], ["голуб", /голуб/], ["бел", /бел/], ["черн", /черн/], ["красн", /красн/], ["зелен", /зелен/], ["изумруд", /изумруд/], ["терракот", /терракот/], ["кирпич", /кирпич/], ["кофе", /кофе/], ["капучино", /кап+уч+ино/], ["беж", /беж/], ["хаки", /хаки/], ["лайм", /лайм/], ["фисташ", /фисташ/], ["индиго", /индиго/], ["оранж", /оранж/], ["джинс", /джинс/], ["пудр", /пудр/], ["сирен", /сирен/], ["желт", /желт/], ["малин", /малин/], ["рыж", /рыж/], ["розов", /розов/], ["молоч", /молоч|молоко/], ["мят", /мятн|мята/], ["олив", /олив/], ["горчи", /горчи/], ["персик", /персик/], ["фиолет", /фиолет/], ["лаванд", /лаванд/], ["фукси", /фукси/], ["бирюз", /бирюз/], ["айвори", /айвори/]];
+const tkLow = v => String(v ?? "").toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+// цвета из текста: «темно-синий» и «синий» — разные цвета, у графита оттенок не важен
+function tkCols(v) { const t = tkLow(v), out = new Set(); for (const [k, re] of TK_COL) for (const m of t.matchAll(new RegExp(re.source, "g"))) { const b = t.slice(0, m.index), d = k === "графит" ? "" : /темно[-_ ]*$/.test(b) ? "т-" : /светло[-_ ]*$/.test(b) ? "с-" : ""; out.add(d + k); } return out; }
+const tkSame = (a, b) => a.size > 0 && a.size === b.size && [...a].every(x => b.has(x));
+const TK_KIND = [["платье", /плать/], ["блузка", /блуз/], ["рубашка", /рубаш/], ["пиджак", /пиджак|жакет/], ["костюм", /костюм|двойк|тройк|комплект/], ["брюки", /брюк/], ["бомбер", /бомбер/], ["юбка", /юбк/], ["кардиган", /кардиган/], ["жилет", /жилет/], ["туника", /туник/]];
+const tkKinds = v => { const t = tkLow(v); return TK_KIND.filter(k => k[1].test(t)).map(k => k[0]); };
+// артикул: номер модели (ведущие нули важны: 01 и 001 — разные), буквы без цвета и вида товара, остальные цифры
+function tkArt(v) {
+  let t = tkLow(v).replace(/модель\s*\/\s*артикул|артикул|арт\s*:/g, " ").replace(/размер\s*\d+/g, " ").replace(/цвет\s*:?/g, " ");
+  for (const [, re] of TK_COL) t = t.replace(new RegExp("(темно|светло)?[-_ ]*(" + re.source + ")[а-я]*", "g"), " ");
+  t = t.replace(/(плать|блуз|рубаш|пиджак|жакет|костюм|брюк|бомбер)[а-я]*/g, " ").replace(/[aeopcxykmthb]/g, c => "аеорсхукмтнв"["aeopcxykmthb".indexOf(c)]);
+  const n = t.match(/\d+/g) || []; return { num: n[0] || "", ext: n.slice(1).join("."), let: [...t.replace(/[^a-zа-я]/g, "")].sort().join("") };
+}
+function tkSize(v) { const t = tkLow(v).replace(/[–—]/g, "-"), m = t.match(/\((\d+(?:\s*-\s*\d+)?)\)/) || t.match(/\d+(?:\s*-\s*\d+)?/); return m ? (m[1] || m[0]).replace(/\s/g, "") === "0" ? "one" : (m[1] || m[0]).replace(/\s/g, "") : !t || /one|един/.test(t) ? "one" : t.replace(/россия|от-об|-{2,}/g, "").trim(); }
+// cards: [{g, name, kind, color, size, art}], rows: строки bcCalc → sure: [[ключ, GTIN]], check: группы на проверку, none: ключи без пары
+function tkMatch(cards, rows) {
+  const C = cards.map(c => ({ ...c, a: tkArt(c.art), c: tkCols(c.color), s: tkSize(c.size), k: tkKinds(c.name + " " + c.kind) })), hit = [], none = [];
+  for (const r of rows) {
+    const a = tkArt(r.vc), own = tkCols(r.vc), wb = tkCols(r.color), s = tkSize(r.ts), k = tkKinds(r.subj), any = new Set([...own, ...wb]); let best = [], lvl = 0;
+    if (!a.num && !a.let) { none.push(r.k); continue; }
+    for (const c of C) {
+      if (c.s !== s || c.a.num !== a.num || (!a.num && c.a.let !== a.let)) continue;
+      if (k.length && c.k.length && !k.some(x => c.k.includes(x))) continue;
+      const col = tkSame(c.c, own) || tkSame(c.c, wb), near = !any.size || !c.c.size || [...c.c].some(x => any.has(x)); if (!near) continue;
+      const art = c.a.ext === a.ext && (c.a.let === a.let || !a.let || !c.a.let), l = col && art ? 3 : col ? 2 : 1;
+      if (l > lvl) { lvl = l; best = [c]; } else if (l === lvl) best.push(c);
+    }
+    if (!best.length) none.push(r.k); else hit.push({ r, lvl, best });
+  }
+  const used = new Map(); for (const h of hit) for (const c of h.best) used.set(c.g, (used.get(c.g) || 0) + 1);
+  // если хоть одному размеру артикула подходят карточки разных моделей, модель выбирает человек — для всех размеров сразу
+  const split = new Set(hit.filter(h => new Set(h.best.map(c => tkLow(c.art))).size > 1).map(h => h.r.nm)), sure = [], grp = new Map();
+  for (const h of hit) {
+    if (!split.has(h.r.nm) && h.lvl === 3 && h.best.length === 1 && used.get(h.best[0].g) === 1) { sure.push([h.r.k, h.best[0].g]); continue; }
+    const seen = {}; for (const c of h.best) { const b = [h.r.nm, tkLow(c.art), tkLow(c.color)].join("|"), i = seen[b] = (seen[b] || 0) + 1, id = b + "|" + i; if (!grp.has(id)) grp.set(id, { id, nm: h.r.nm, vc: h.r.vc, art: c.art.replace(/\s*(модель\s*\/\s*)?артикул\s*$/i, ""), color: c.color, name: c.name.trim(), items: [] }); grp.get(id).items.push([h.r.k, c.g, h.r.ts]); }
+  }
+  return { sure, check: [...grp.values()], none };
+}
+function kqTkRender() {
+  const el = $("kq-tk"); if (!el) return; const T = kqTk && kqTk.cab === sel.cab ? kqTk : null; if (!T) { el.innerHTML = ""; return; }
+  const g = kqGtin(), by = new Map(bcCalc().map(r => [r.k, r])), gr = T.check.map((x, i) => ({ ...x, i, items: x.items.filter(t => !g.has(t[0])) })).filter(x => x.items.length), no = new Map();
+  for (const k of T.none) if (!g.has(k) && by.has(k)) { const r = by.get(k); if (!no.has(r.nm)) no.set(r.nm, { vc: r.vc, ts: [] }); no.get(r.nm).ts.push(r.ts || "—"); }
+  el.innerHTML = (gr.length ? `<h4 style="margin:14px 0 4px">Проверьте сами</h4><p class="note" style="margin:0 0 6px">Здесь отличается артикул или цвет, подходит несколько карточек или одна карточка подходит нескольким артикулам. Нажмите «Подходит», если это тот же товар.</p><div class="tblwrap utwrap"><table><thead><tr><th style="text-align:left">Артикул WB</th><th style="text-align:left">Карточка в «Текшер»</th><th style="text-align:left">Размеры</th><th class="cqro"></th></tr></thead><tbody>${gr.map(x => `<tr><td style="text-align:left"><b>${esc(x.vc)}</b></td><td style="text-align:left">${esc(x.art)}, ${esc(tkLow(x.color))}<span class="m" style="display:block">${esc(x.name)}${x.items.length === 1 ? " · GTIN " + x.items[0][1] : ""}</span></td><td style="text-align:left">${esc(x.items.map(t => t[2] || "—").join(", "))}</td><td class="cqro"><button type="button" class="lnk" data-tk="${x.i}">Подходит</button></td></tr>`).join("")}</tbody></table></div>` : "") +
+    (no.size ? `<h4 style="margin:14px 0 4px">Не нашлись в файле «Текшер»</h4><p class="note" style="margin:0">${[...no.values()].map(x => `<b>${esc(x.vc)}</b>: ${esc(x.ts.join(", "))}`).join("<br>")}</p>` : "");
+}
+$("kq-tk").addEventListener("click", async e => {
+  const b = e.target.closest("[data-tk]"); if (!b || !kqTk || kqTk.cab !== sel.cab) return; const g = kqGtin(), it = kqTk.check[b.dataset.tk].items.filter(t => !g.has(t[0])); b.disabled = true;
+  try { await kqAct({ op: "gtin", items: it.map(([k, x]) => [k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1), x]) }); $("kq-gt-st").textContent = `Записано GTIN: ${fmt(it.length)}.`; } catch (err) { b.disabled = false; $("kq-gt-st").textContent = "Не записалось: " + (err.message || err); }
+});
 function kqFoot(rows) {
   $("kq-foot").hidden = !rows.length; if (!rows.length) return;
   const b = rows.reduce((t, r) => t + r.buy, 0), u = rows.reduce((t, r) => t + r.used, 0), no = rows.filter(r => r.buy > 0 && !r.g).length, p = N($("kq-price").value);
@@ -3474,7 +3528,15 @@ $("kq-gt-up").addEventListener("change", async e => {
   try {
     if (!kqMine() || KQ.err) throw new Error("данные раздела ещё не загружены");
     await loadJs(EXCELJS); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer()); const ws = wb.worksheets[0], ok = new Set(bcCalc().map(r => r.k)), cur = kqGtin(), items = [], bad = []; let unk = 0;
-    const H = {}; ws.getRow(1).eachCell((c, i) => { H[String(c.text).trim().toLowerCase()] = i; }); const cn = H["артикул wb"], cs = H["размер"], cg = H["gtin"]; if (!cn || !cs || !cg) throw new Error("нужны колонки «Артикул WB», «Размер», «GTIN»");
+    const H = {}; ws.getRow(1).eachCell((c, i) => { const h = String(c.text).trim().toLowerCase(); if (!H[h]) H[h] = i; }); const cn = H["артикул wb"], cs = H["размер"], cg = H["gtin"];
+    if (cg && H["модель / артикул производителя"]) { // выгрузка товаров из «Текшер»
+      const col = (...n) => n.map(x => H[x]).find(Boolean) || 0, ca = H["модель / артикул производителя"], cc = col("цвет"), cz = col("размер одежды / изделия", "размер одежды", "размер"), cm = col("полное наименование товара"), cv = col("вид товара"); if (!cc || !cz) throw new Error("в выгрузке «Текшер» нет колонок «Цвет» или «Размер одежды / изделия»");
+      const T = (r, c) => c ? r.getCell(c).text.trim() : "", cards = [], cab = sel.cab; ws.eachRow((r, n) => { if (n === 1) return; const g = kqNorm(T(r, cg)); if (g) cards.push({ g, name: T(r, cm), kind: T(r, cv), color: T(r, cc), size: T(r, cz), art: T(r, ca) }); else if (T(r, cg)) bad.push(n); });
+      const rows = bcCalc(), m = tkMatch(cards, rows), add = m.sure.filter(x => !cur.has(x[0])), diff = m.sure.filter(x => cur.has(x[0]) && cur.get(x[0]) !== x[1]).length; kqTk = { cab, check: m.check, none: m.none };
+      for (let i = 0; i < add.length; i += 500) await api("kiz_act", { cab, op: "gtin", items: add.slice(i, i + 500).map(([k, x]) => [k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1), x]) }); await kqLoad(true);
+      st.textContent = `Файл «Текшер»: карточек ${fmt(cards.length)}. Записано GTIN: ${fmt(add.length)}.` + (diff ? ` У ${fmt(diff)} размеров уже стоит другой GTIN, его не меняю.` : "") + (bad.length ? ` С ошибкой в GTIN, строк: ${fmt(bad.length)}.` : ""); e.target.value = ""; return;
+    }
+    if (!cn || !cs || !cg) throw new Error("нужна выгрузка товаров из «Текшер» или таблица с колонками «Артикул WB», «Размер», «GTIN»");
     ws.eachRow((r, n) => { if (n === 1) return; const raw = r.getCell(cg).text.trim(); if (!raw) return; const k = kqK(r.getCell(cn).text.trim(), r.getCell(cs).text.trim()), g = kqNorm(raw); if (!ok.has(k)) unk++; else if (!g) bad.push(n); else if (cur.get(k) !== g) items.push([k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1), g]); });
     for (let i = 0; i < items.length; i += 500) await api("kiz_act", { cab: sel.cab, op: "gtin", items: items.slice(i, i + 500) }); if (items.length) await kqLoad(true);
     st.textContent = `Записано GTIN: ${fmt(items.length)}.` + (bad.length ? ` С ошибкой в цифрах, строки: ${bad.slice(0, 15).join(", ")}${bad.length > 15 ? " и другие" : ""}.` : "") + (unk ? ` Не найдено в кабинете: ${fmt(unk)}.` : "");
