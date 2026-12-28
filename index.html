@@ -508,12 +508,22 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <div class="scroll"><table class="num adt" id="wh-table"></table></div><p class="note" id="wh-closed"></p></div>
 </div>
 <div id="dp-kiz" hidden>
-  <h2>Коды маркировки — сколько заказать <span class="cnt" id="kz-cnt">0</span></h2>
-  <p class="note" style="margin:-6px 0 12px">Сколько КИЗ заказать в ЛК «Честного знака» по каждому артикулу и размеру: нужно на заказы в цех и модели к заказу, плюс запас на брак и перемаркировку, минус коды, которые уже есть. Впишите в «Есть кодов» остаток свободных кодов — он запомнится.</p>
-  <div class="tools kztools"><label>Считать по<select id="kz-src"><option value="shop">заказам в цех (ещё не отшиты)</option><option value="plan">моделям к заказу (отмеченным)</option><option value="both">и тому и другому</option></select></label><label>Запас, %<input id="kz-pad" type="number" min="0" max="50" step="1" value="3" inputmode="numeric"></label>
-    <button type="button" class="xlsbtn" id="kz-xls">Скачать в Excel</button><button type="button" class="lnk" id="kz-txt">Скопировать текстом</button><span class="note" id="kz-st" style="margin:0"></span></div>
-  <div id="kz-sum" class="kzsum"></div>
-  <div class="scroll stick"><table class="num" id="kz-table"></table></div>
+  <h2>Коды маркировки (КИЗ) <span class="cnt" id="kz-cnt">0</span></h2>
+  <p class="note" style="margin:-6px 0 12px">Соберите заявку: сколько кодов заказать в «Текшер» по каждому артикулу и размеру. Дальше ведите её по шагам до готовых этикеток. GTIN, остаток свободных кодов и заявки общие для всех сотрудников кабинета.</p>
+  <p class="note" id="kz-err" role="alert" style="color:var(--red)" hidden></p>
+  <div class="kqbox cqro" id="kq-new">
+    <h3>Новая заявка</h3>
+    <div class="tools kztools"><label>Добавить артикул<select id="kq-art"></select></label><label>Запас, %<input id="kz-pad" type="number" min="0" max="50" step="1" value="3" inputmode="numeric"></label><label>Цена кода, сом<input id="kq-price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="не указана"></label>
+      <button type="button" class="lnk" id="kq-shop">Взять из заказов в цех</button><button type="button" class="lnk" id="kq-plan">Взять из моделей к заказу</button></div>
+    <div class="scroll"><table class="num" id="kz-table"></table></div>
+    <div class="kqfoot" id="kq-foot" hidden><div id="kq-sum"></div><button type="button" class="save" id="kq-go">Создать заявку</button><button type="button" class="lnk" id="kq-clear">Очистить</button></div>
+    <p class="note" id="kz-st" role="status" style="margin:8px 0 0"></p>
+  </div>
+  <h3>Заявки</h3>
+  <div class="spf" id="kq-filter" role="tablist"></div>
+  <div id="kq-list" class="kqlist"></div>
+  <div class="kqbox" id="kq-gt"><div class="kzhead"><div><b>GTIN по размерам</b><span class="m" id="kq-gt-s"></span></div>
+    <div class="kqgb"><button type="button" class="lnk" id="kq-gt-dl">Скачать таблицу</button><label class="kzfile cqro"><input type="file" id="kq-gt-up" accept=".xlsx">Загрузить Excel</label></div></div><p class="note" id="kq-gt-st" role="status" style="margin:8px 0 0"></p></div>
 </div>
 <div id="dp-bc" hidden>
   <h2>Баркоды — этикетки для товара <span class="cnt" id="bc-cnt">0</span></h2>
@@ -3321,57 +3331,154 @@ $("so-track").addEventListener("keydown", e => { if (e.key === "Enter" && e.targ
 $("so-view").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; sel.soView = b.dataset.v; save(); soViewApply(); });
 function soViewApply() { const v = sel.soView === "board" ? "board" : "track"; $("so-board").hidden = v !== "track" ? false : true; $("so-trackwrap").hidden = v !== "track"; $("so-view").querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.v === v))); }
 
-/* ---------- КИЗ: сколько кодов маркировки заказать ---------- */
-const kzKey = () => "sl-kiz-" + sel.cab;
-const kzHave = () => { try { return JSON.parse(localStorage.getItem(kzKey()) || "{}"); } catch (e) { return {}; } };
-const kzSetHave = o => { try { localStorage.setItem(kzKey(), JSON.stringify(o)); } catch (e) {} };
-let kzRows = [];
-function kzCalc() {
-  const src = $("kz-src").value, pad = Math.max(0, N($("kz-pad").value)) / 100, need = new Map(), vc = new Map();
-  for (const z of (data.sizes || []).filter(z => z.cabinet_id === sel.cab)) vc.set(String(z.nm_id), z.vendor_code);
-  for (const p of (data.prices || []).filter(p => p.cabinet_id === sel.cab)) if (!vc.has(String(p.nm_id))) vc.set(String(p.nm_id), p.vendor_code);
-  const add = (nm, ts, q, why) => { const k = nm + "|" + ts; const r = need.get(k) || { nm: String(nm), ts, shop: 0, plan: 0 }; r[why] += N(q); need.set(k, r); };
-  if (src !== "plan") for (const o of (data.sorders || []).filter(o => o.cabinet_id === sel.cab && ["formed", "in_work"].includes(o.status))) for (const i of o.items || []) add(i.nm_id, i.tech_size, i.qty, "shop");
-  if (src !== "shop") for (const a of plList.filter(a => a.pick && plOn.has(a.nm_id))) for (const z of a.sizes.filter(z => z.order > 0)) add(a.nm_id, z.tech_size, z.order, "plan");
-  const have = kzHave(), cmp = (x, y) => String(x).localeCompare(String(y), "ru", { numeric: true });
-  kzRows = [...need.values()].map(r => { const n = r.shop + r.plan, h = N(have[r.nm + "|" + r.ts]); return { ...r, vc: vc.get(r.nm) || r.nm, n, h, buy: Math.max(0, Math.ceil(n * (1 + pad)) - h) }; })
-    .sort((a, b) => cmp(a.vc, b.vc) || cmp(a.ts, b.ts));
-  return kzRows;
+/* ---------- КИЗ: заявки на коды маркировки («Текшер») ---------- */
+// в базе только GTIN, количества и статусы; сами коды маркировки туда не попадают
+let KQ = { cab: null, at: 0, gtin: [], free: [], orders: [] }, kqBusy = null, kqTab = "open", kqAsk = null;
+const KQ_ST = { new: ["Новая", "wait"], ordered: ["Заказана в «Текшер»", "soon"], ready: ["Коды получены", "ok"], done: ["Этикетки готовы", "ok"], cancelled: ["Отменена", "off"] };
+const KQ_NEXT = { new: ["ordered", "Заказана в «Текшер»"], ordered: ["ready", "Коды получены"], ready: ["done", "Этикетки готовы"] }, KQ_BACK = { ordered: "new", ready: "ordered", done: "ready" };
+const kqK = (nm, ts) => nm + "|" + (ts || "");
+const kqMine = () => KQ.cab === sel.cab;
+const kqGtin = () => new Map(kqMine() ? KQ.gtin.map(x => [kqK(x[0], x[1]), x[2]]) : []);
+const kqFree = () => new Map(kqMine() ? KQ.free.map(x => [kqK(x[0], x[1]), N(x[2])]) : []);
+const kqDraftKey = () => "sl-kizdraft-" + sel.cab;
+const kqDraft = () => { try { const d = JSON.parse(localStorage.getItem(kqDraftKey()) || "null"); if (d && d.q) return d; } catch (e) {} return { q: {}, shop: [] }; };
+const kqSetDraft = d => { try { localStorage.setItem(kqDraftKey(), JSON.stringify(d)); } catch (e) {} };
+const kqCabName = () => (data.cabinets.find(c => c.id === sel.cab) || {}).name || "";
+// 13 цифр дополняем нулём; последняя цифра GTIN — контрольная
+function kqNorm(v) {
+  let g = String(v ?? "").replace(/\D/g, ""); if (!g) return ""; if (g.length < 8 || g.length > 14) return null; g = g.padStart(14, "0");
+  const s = [...g.slice(0, 13)].reduce((t, c, i) => t + Number(c) * (i % 2 ? 1 : 3), 0); return (10 - s % 10) % 10 === Number(g[13]) ? g : null;
+}
+function kqErr(m) { $("kz-err").textContent = m || ""; $("kz-err").hidden = !m; }
+async function kqLoad(force) {
+  if (!live || !sel.cab) return; const cab = sel.cab;
+  if (!force && KQ.cab === cab && Date.now() - KQ.at < 60000) return;
+  if (!force && kqBusy === cab) return; kqBusy = cab;
+  try { const d = (await api("kiz_board", { cab })).data || {}; if (cab !== sel.cab) return; KQ = { cab, at: Date.now(), gtin: d.gtin || [], free: d.free || [], orders: d.orders || [] }; kqErr(""); }
+  catch (e) { if (cab !== sel.cab) return; KQ = { cab, at: Date.now(), gtin: [], free: [], orders: [], err: true }; kqErr("Заявки и GTIN не загрузились: " + (e.message || e)); }
+  finally { if (kqBusy === cab) kqBusy = null; }
+  if (DP.mode === "kiz") renderKiz(); else if (DP.mode === "bc") { renderKz(); bcPreview(); }
+}
+async function kqAct(a) { await api("kiz_act", { cab: sel.cab, ...a }); await kqLoad(true); }
+// GTIN, который сотрудник выбрал на этикетке 2в1, запоминаем для всех, если у размера его ещё нет
+function kqLearn(g, k) { if (!k || !myPerms().edit || !kqMine() || KQ.err || kqGtin().has(k)) return; const i = k.indexOf("|"); kqAct({ op: "gtin", items: [[k.slice(0, i), k.slice(i + 1), g]] }).catch(() => {}); }
+function kqRows() { // строки новой заявки
+  const d = kqDraft(), g = kqGtin(), fr = kqFree(), pad = Math.max(0, N($("kz-pad").value)) / 100, open = new Map();
+  for (const o of kqMine() ? KQ.orders : []) if (["new", "ordered"].includes(o.status)) for (const i of o.items) open.set(kqK(i[0], i[1]), (open.get(kqK(i[0], i[1])) || 0) + N(i[2]) + N(i[3]));
+  return bcCalc().filter(r => r.k in d.q).map(r => { const n = N(d.q[r.k]), all = Math.ceil(+(n * (1 + pad)).toFixed(6)), h = fr.get(r.k) || 0, used = Math.min(h, all); return { ...r, n, h, used, buy: all - used, g: g.get(r.k) || "", open: open.get(r.k) || 0 }; });
 }
 function renderKiz() {
-  if (!$("kz-table")) return;
-  const rows = kzCalc(), tot = rows.reduce((t, r) => t + r.buy, 0), arts = new Set(rows.filter(r => r.buy > 0).map(r => r.nm)).size;
-  $("kz-cnt").textContent = fmt(tot);
-  const src = $("kz-src").value;
-  $("kz-sum").innerHTML = rows.length ? `<div class="kpi"><div class="l">Заказать КИЗ</div><div class="v">${fmt(tot)}</div><div class="d">${arts} арт. · ${rows.filter(r => r.buy > 0).length} размеров</div></div><div class="kpi"><div class="l">На пошив</div><div class="v">${fmt(rows.reduce((t, r) => t + r.n, 0))}</div><div class="d">запас ${N($("kz-pad").value)} %</div></div><div class="kpi"><div class="l">Уже есть</div><div class="v">${fmt(rows.reduce((t, r) => t + r.h, 0))}</div><div class="d">из поля «Есть кодов»</div></div>` : "";
+  if (!$("kz-table")) return; kqLoad();
+  const rows = kqRows(), all = bcCalc(), inD = new Set(rows.map(r => r.nm)), arts = [...new Map(all.map(r => [r.nm, r.vc]))].filter(a => !inD.has(a[0]));
+  $("kq-art").innerHTML = `<option value="">— выберите —</option>` + arts.map(([nm, vc]) => `<option value="${nm}">${esc(vc)} · WB ${nm}</option>`).join("");
   let last = "";
-  $("kz-table").innerHTML = `<thead><tr><th>Артикул</th><th>Размер</th>${src === "both" ? "<th>В цех</th><th>К заказу</th>" : ""}<th>Нужно, шт</th><th>Есть кодов</th><th>Заказать КИЗ</th></tr></thead><tbody>` +
-    (rows.length ? rows.map(r => { const first = r.nm !== last; last = r.nm; return `<tr class="${first ? "kzf" : ""}"><td style="text-align:left">${first ? `<b>${esc(r.vc)}</b><span class="m">WB ${r.nm}</span>` : ""}</td><td>${esc(r.ts || "—")}</td>${src === "both" ? `<td>${fmt(r.shop)}</td><td>${fmt(r.plan)}</td>` : ""}<td>${fmt(r.n)}</td><td><input class="kzh" type="number" min="0" inputmode="numeric" data-k="${esc(r.nm + "|" + r.ts)}" value="${r.h || ""}" placeholder="0"></td><td><b>${fmt(r.buy)}</b></td></tr>`; }).join("")
-      : `<tr><td colspan="7" class="empty">${src === "plan" ? "В «Моделях к заказу» ничего не отмечено галочкой." : src === "shop" ? "Нет заказов в цех в статусах «Сформирован» и «В работе»." : "Нет ни заказов в цех, ни отмеченных моделей к заказу."}</td></tr>`) + "</tbody>";
+  $("kz-table").innerHTML = !rows.length ? `<tbody><tr><td class="empty" style="text-align:left">Выберите артикул выше или возьмите количество из заказов в цех и моделей к заказу.</td></tr></tbody>` :
+    `<thead><tr><th>Артикул</th><th>Размер</th><th>GTIN</th><th>Нужно, шт</th><th>Свободных кодов</th><th class="kqo">Уже в заявках</th><th>Заказать</th></tr></thead><tbody>` + rows.map(r => { const f = r.nm !== last; last = r.nm;
+      return `<tr class="${f ? "kzf" : ""}"><td style="text-align:left">${f ? `<b>${esc(r.vc)}</b> <button type="button" class="kqx" data-del="${r.nm}" aria-label="Убрать ${esc(r.vc)} из заявки">×</button><span class="m">WB ${r.nm}</span>` : ""}</td><td>${esc(r.ts || "—")}</td><td><input class="kqg" inputmode="numeric" maxlength="20" data-k="${esc(r.k)}" value="${r.g}" placeholder="нет GTIN" aria-label="GTIN, ${esc(r.vc)}, размер ${esc(r.ts)}"></td><td><input class="kzh" type="number" min="0" inputmode="numeric" data-n="${esc(r.k)}" value="${r.n || ""}" placeholder="0" aria-label="Нужно, ${esc(r.vc)}, размер ${esc(r.ts)}"></td><td><input class="kzh" type="number" min="0" inputmode="numeric" data-h="${esc(r.k)}" value="${r.h || ""}" placeholder="0" aria-label="Свободных кодов, ${esc(r.vc)}, размер ${esc(r.ts)}"></td><td class="kqo">${r.open ? fmt(r.open) : "—"}</td><td><b>${fmt(r.buy)}</b></td></tr>`; }).join("") + "</tbody>";
+  kqFoot(rows);
+  const O = kqMine() ? KQ.orders : [], tabs = [["open", "В работе", O.filter(o => ["new", "ordered", "ready"].includes(o.status))], ["done", "Готовые", O.filter(o => o.status === "done")], ["cancelled", "Отменённые", O.filter(o => o.status === "cancelled")]];
+  $("kz-cnt").textContent = fmt(tabs[0][2].length);
+  $("kq-filter").innerHTML = tabs.map(([k, l, x]) => `<button type="button" role="tab" data-t="${k}" aria-selected="${k === kqTab}">${l} <b>${x.length}</b></button>`).join("");
+  const list = tabs.find(t => t[0] === kqTab)[2], by = new Map(all.map(r => [r.k, r])), g = kqGtin();
+  $("kq-list").innerHTML = list.length ? list.map(o => kqCard(o, by, g)).join("") : `<p class="empty">${!kqMine() ? "Загружаю заявки…" : KQ.err ? "Заявки не загрузились." : kqTab === "open" ? "Заявок в работе нет." : "Здесь пока пусто."}</p>`;
+  const have = all.filter(r => g.has(r.k)).length; $("kq-gt-s").textContent = `Указан у ${fmt(have)} из ${fmt(all.length)} размеров. GTIN берётся из карточек товара в «Текшер», WB его не отдаёт. Скачайте таблицу, впишите GTIN и загрузите обратно.`;
 }
-$("kz-src").addEventListener("change", () => { sel.kzSrc = $("kz-src").value; save(); renderKiz(); });
-$("kz-pad").addEventListener("input", () => { sel.kzPad = $("kz-pad").value; save(); renderKiz(); });
-if (sel.kzSrc) $("kz-src").value = sel.kzSrc; if (sel.kzPad != null) $("kz-pad").value = sel.kzPad;
-$("kz-table").addEventListener("change", e => { const i = e.target.closest("input.kzh"); if (!i) return; const h = kzHave(); const v = Math.max(0, Math.floor(N(i.value))); if (v) h[i.dataset.k] = v; else delete h[i.dataset.k]; kzSetHave(h); renderKiz(); });
-$("kz-txt").addEventListener("click", async () => {
-  const rows = kzRows.filter(r => r.buy > 0), cab = (data.cabinets.find(c => c.id === sel.cab) || {}).name || "";
-  const t = `Заказ КИЗ · ${cab} · ${new Date().toLocaleDateString("ru-RU")}\n` + rows.map(r => `${r.vc} · размер ${r.ts} — ${r.buy} шт.`).join("\n") + `\nВсего: ${rows.reduce((s, r) => s + r.buy, 0)} шт.`;
-  try { await navigator.clipboard.writeText(t); $("kz-st").textContent = "Скопировано"; } catch (e) { $("kz-st").textContent = "Не удалось скопировать"; }
+function kqFoot(rows) {
+  $("kq-foot").hidden = !rows.length; if (!rows.length) return;
+  const b = rows.reduce((t, r) => t + r.buy, 0), u = rows.reduce((t, r) => t + r.used, 0), no = rows.filter(r => r.buy > 0 && !r.g).length, p = N($("kq-price").value);
+  $("kq-sum").innerHTML = `Заказать <b>${fmt(b)}</b> кодов${u ? `, ещё ${fmt(u)} из свободных` : ""}${p && b ? ` · ${fmt(b * p)} сом` : ""}${no ? `<br><span class="warn">Без GTIN размеров: ${no}. «Текшер» не примет по ним заказ.</span>` : ""}`;
+  $("kq-go").disabled = !(b + u) || !!KQ.err || !kqMine();
+}
+function kqLines(o, by) { // строки заявки с данными карточки, по порядку артикулов и размеров
+  const cmp = (x, y) => String(x).localeCompare(String(y), "ru", { numeric: true }), g = kqGtin();
+  return o.items.map(i => { const k = kqK(i[0], i[1]), r = by.get(k) || {}; return { nm: String(i[0]), ts: i[1], qty: N(i[2]), used: N(i[3]), vc: r.vc || String(i[0]), title: r.title || r.subj || "", g: g.get(k) || "" }; }).sort((a, b) => cmp(a.vc, b.vc) || cmp(a.ts, b.ts));
+}
+const kqName = o => "КИЗ " + new Date(o.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+function kqCard(o, by) {
+  const L = kqLines(o, by), sum = L.reduce((t, x) => t + x.qty, 0), used = L.reduce((t, x) => t + x.used, 0), no = L.filter(x => x.qty && !x.g).length, st = KQ_ST[o.status], A = new Map(), act = o.status !== "cancelled", nx = KQ_NEXT[o.status];
+  for (const x of L) { const a = A.get(x.nm) || { vc: x.vc, z: [] }; a.z.push(`${x.ts || "—"} — ${fmt(x.qty + x.used)}`); A.set(x.nm, a); }
+  return `<article class="kqc" data-id="${o.id}"><div class="kqh"><div><b>${esc(kqName(o))}</b><div class="m">${esc(o.author || "")}</div></div><span class="pill ${st[1]}">${st[0]}</span></div>
+    <div><span class="kqn">${fmt(sum)}</span> <span class="m">кодов заказать${used ? `, ${fmt(used)} взято из свободных` : ""}${o.price ? ` · ${fmt(sum * N(o.price))} сом` : ""}</span></div>
+    <ul>${[...A.values()].map(a => `<li><b>${esc(a.vc)}</b>: ${esc(a.z.join(", "))}</li>`).join("")}</ul>
+    ${no && ["new", "ordered"].includes(o.status) ? `<div class="warn">Без GTIN размеров: ${no}</div>` : ""}
+    ${act ? `<label class="cqro">Номер в «Текшер»<input data-ref maxlength="60" value="${esc(o.ref || "")}"></label>` : ""}
+    <div class="kqb">${nx ? `<button type="button" class="save cqro" data-to="${nx[0]}">${nx[1]}</button>` : ""}${o.status === "ready" ? `<button type="button" class="lnk" data-lab>Печать этикеток 2в1</button>` : ""}<button type="button" class="lnk" data-xls>Excel</button><button type="button" class="lnk" data-txt>Скопировать</button>${KQ_BACK[o.status] ? `<button type="button" class="lnk cqro" data-to="${KQ_BACK[o.status]}">Шаг назад</button>` : ""}${["new", "ordered"].includes(o.status) ? `<button type="button" class="lnk cqro" data-cancel>${kqAsk === o.id ? "Точно отменить?" : "Отменить"}</button>` : ""}</div></article>`;
+}
+if (sel.kzPad != null) $("kz-pad").value = sel.kzPad; if (sel.kqPrice) $("kq-price").value = sel.kqPrice;
+$("kz-pad").addEventListener("change", () => { sel.kzPad = $("kz-pad").value; save(); renderKiz(); });
+$("kq-price").addEventListener("input", () => { sel.kqPrice = $("kq-price").value; save(); kqFoot(kqRows()); });
+$("kq-art").addEventListener("change", e => { const nm = e.target.value; if (!nm) return; const d = kqDraft(); for (const r of bcCalc()) if (r.nm === nm && !(r.k in d.q)) d.q[r.k] = 0; kqSetDraft(d); $("kz-st").textContent = ""; renderKiz(); });
+function kqFill(add, shop, empty) { // add: [nm, размер, шт]
+  const d = kqDraft(), ok = new Set(bcCalc().map(r => r.k)), sum = {}; let miss = 0;
+  for (const [nm, ts, q] of add) { const k = kqK(nm, ts); if (!ok.has(k)) { miss += N(q); continue; } if (N(q) > 0) sum[k] = (sum[k] || 0) + N(q); }
+  const n = Object.values(sum).reduce((t, x) => t + x, 0); if (!n && !miss) { $("kz-st").textContent = empty; return; }
+  for (const k in sum) d.q[k] = N(d.q[k]) + sum[k]; d.shop = [...new Set([...(d.shop || []), ...shop])]; kqSetDraft(d); renderKiz();
+  $("kz-st").textContent = `Добавлено: ${fmt(n)} шт.` + (miss ? ` Ещё ${fmt(miss)} шт. пропущено: таких размеров нет в карточках WB.` : "");
+}
+$("kq-shop").addEventListener("click", () => {
+  if (!kqMine() || KQ.err) return; const done = new Set([...KQ.orders.filter(o => o.status !== "cancelled").flatMap(o => o.shop || []), ...(kqDraft().shop || [])]);
+  const L = (data.sorders || []).filter(o => o.cabinet_id === sel.cab && ["formed", "in_work"].includes(o.status) && !done.has(o.id));
+  kqFill(L.flatMap(o => (o.items || []).map(i => [i.nm_id, i.tech_size, i.qty])), L.map(o => o.id), "Нет заказов в цех в статусах «Сформирован» и «В работе», по которым ещё не было заявки.");
 });
-$("kz-xls").addEventListener("click", async () => {
-  const b = $("kz-xls"); if (!dlApi || b.disabled) return; b.disabled = true; b.textContent = "Готовлю…";
+$("kq-plan").addEventListener("click", () => kqFill(plList.filter(a => a.pick && plOn.has(a.nm_id)).flatMap(a => a.sizes.map(z => [a.nm_id, z.tech_size, z.order])), [], "В «Автоподсорте» ни одна модель к заказу не отмечена галочкой."));
+$("kz-table").addEventListener("click", e => { const b = e.target.closest("[data-del]"); if (!b) return; const d = kqDraft(); for (const k in d.q) if (k.startsWith(b.dataset.del + "|")) delete d.q[k]; if (!Object.keys(d.q).length) d.shop = []; kqSetDraft(d); renderKiz(); });
+$("kz-table").addEventListener("change", async e => {
+  const i = e.target, st = $("kz-st"); st.textContent = "";
+  if (i.dataset.n != null) { const d = kqDraft(); d.q[i.dataset.n] = Math.min(100000, Math.max(0, Math.floor(N(i.value)))); kqSetDraft(d); const nx = document.activeElement?.dataset || {}; renderKiz(); kqRefocus(nx); return; }
+  const k = i.dataset.h ?? i.dataset.k; if (k == null) return; const p = k.indexOf("|"), nm = k.slice(0, p), ts = k.slice(p + 1);
   try {
-    await loadJs("https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js");
-    const cab = (data.cabinets.find(c => c.id === sel.cab) || {}).name || "", wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("КИЗ", { views: [{ state: "frozen", ySplit: 3 }] });
-    ws.columns = [{ width: 26 }, { width: 14 }, { width: 10 }, { width: 12 }, { width: 12 }, { width: 14 }];
-    ws.getCell("A1").value = `Заказ кодов маркировки · ${cab} · ${new Date().toLocaleDateString("ru-RU")} · запас ${N($("kz-pad").value)} %`; ws.getCell("A1").font = { bold: true, size: 13 };
-    const hr = ws.getRow(3); hr.values = ["Артикул продавца", "Артикул WB", "Размер", "Нужно, шт", "Есть кодов", "Заказать КИЗ"]; hr.font = { bold: true };
-    let r = 4, tot = 0; for (const x of kzRows) { ws.getRow(r).values = [x.vc, Number(x.nm), x.ts, x.n, x.h, x.buy]; tot += x.buy; r++; }
-    r++; ws.getRow(r).values = ["Всего", "", "", "", "", tot]; ws.getRow(r).font = { bold: true };
-    const buf = await wb.xlsx.writeBuffer();
-    await dlApi.save({ filename: `КИЗ ${cab} ${new Date().toISOString().slice(0, 10)}.xlsx`, data: new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }) });
-  } catch (e) { $("kz-st").textContent = "Не получилось: " + (e.message || e); }
-  b.disabled = false; b.textContent = "Скачать в Excel";
+    if (i.dataset.h != null) await kqAct({ op: "free", nm, ts, qty: Math.min(100000, Math.max(0, Math.floor(N(i.value)))) });
+    else { const g = kqNorm(i.value); if (g === null) { i.classList.add("bad"); st.textContent = "GTIN указан с ошибкой: проверьте цифры, их должно быть 13 или 14."; return; } i.classList.remove("bad"); await kqAct({ op: "gtin", items: [[nm, ts, g]] }); }
+  } catch (err) { st.textContent = "Не сохранилось: " + (err.message || err); }
+});
+function kqRefocus(ds) { for (const a of ["n", "h", "k"]) if (ds[a] != null) { const el = [...$("kz-table").querySelectorAll(`input[data-${a}]`)].find(x => x.dataset[a] === ds[a]); if (el) { el.focus(); if (el.type !== "number" || el.value) el.select(); } return; } }
+$("kq-clear").addEventListener("click", () => { kqSetDraft({ q: {}, shop: [] }); $("kz-st").textContent = ""; renderKiz(); });
+$("kq-go").addEventListener("click", async () => {
+  const b = $("kq-go"), st = $("kz-st"), rows = kqRows().filter(r => r.buy + r.used > 0); if (!rows.length || b.disabled) return; b.disabled = true; st.textContent = "Сохраняю…";
+  try { await kqActCreate(rows); kqTab = "open"; st.textContent = "Заявка создана, она ниже в списке «В работе»."; renderKiz(); } catch (e) { await kqLoad(true); st.textContent = "Не сохранилось: " + (e.message || e); b.disabled = false; }
+});
+async function kqActCreate(rows) { await api("kiz_act", { cab: sel.cab, op: "create", items: rows.map(r => [r.nm, r.ts, r.buy, r.used]), shop: kqDraft().shop || [], price: N($("kq-price").value) || "" }); kqSetDraft({ q: {}, shop: [] }); await kqLoad(true); }
+$("kq-filter").addEventListener("click", e => { const b = e.target.closest("[data-t]"); if (b) { kqTab = b.dataset.t; renderKiz(); } });
+$("kq-list").addEventListener("change", async e => { if (!e.target.matches("[data-ref]")) return; const id = e.target.closest(".kqc").dataset.id; try { await kqAct({ op: "ref", id, ref: e.target.value }); } catch (err) { kqErr("Номер не сохранился: " + (err.message || err)); } });
+$("kq-list").addEventListener("click", async e => {
+  const b = e.target.closest("button"), c = e.target.closest(".kqc"); if (!b || !c) return; const o = KQ.orders.find(x => x.id === c.dataset.id); if (!o) return;
+  if ("xls" in b.dataset) return kqXls(o, b);
+  if ("lab" in b.dataset) { const nm = new Set(o.items.map(i => String(i[0]))); sel.bcKind = "kiz"; if (nm.size === 1) sel.bcArt = [...nm][0]; save(); $("bc-kind").value = "kiz"; for (const r of document.querySelectorAll('input[name="bckind"]')) r.checked = r.value === "kiz"; $("dp-mode").querySelector('[data-m="bc"]').click(); return; }
+  if ("txt" in b.dataset) { const L = kqLines(o, new Map(bcCalc().map(r => [r.k, r]))).filter(x => x.qty), t = `Заявка на КИЗ · ${kqCabName()} · ${new Date(o.at).toLocaleDateString("ru-RU")}\n` + L.map(x => `${x.vc} · размер ${x.ts || "—"} · GTIN ${x.g || "нет"} — ${x.qty} шт.`).join("\n") + `\nВсего: ${L.reduce((s, x) => s + x.qty, 0)} шт.`;
+    try { await navigator.clipboard.writeText(t); b.textContent = "Скопировано"; } catch (err) { b.textContent = "Не удалось"; } setTimeout(() => { b.textContent = "Скопировать"; }, 2000); return; }
+  if ("cancel" in b.dataset && kqAsk !== o.id) { kqAsk = o.id; b.textContent = "Точно отменить?"; setTimeout(() => { if (kqAsk === o.id) { kqAsk = null; if (b.isConnected) b.textContent = "Отменить"; } }, 5000); return; }
+  const to = "cancel" in b.dataset ? "cancelled" : b.dataset.to; if (!to) return; kqAsk = null; b.disabled = true;
+  try { await kqAct({ op: "status", id: o.id, to }); } catch (err) { b.disabled = false; kqErr("Статус не изменился: " + (err.message || err)); }
+});
+async function kqSave(wb, filename) { await dlApi.save({ filename, data: new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }) }); }
+const EXCELJS = "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js";
+async function kqXls(o, b) {
+  if (!dlApi) return; b.disabled = true;
+  try {
+    await loadJs(EXCELJS); const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Заявка КИЗ", { views: [{ state: "frozen", ySplit: 1 }] });
+    ws.columns = [{ header: "GTIN", width: 18 }, { header: "Кодов, шт", width: 12 }, { header: "Артикул продавца", width: 26 }, { header: "Размер", width: 14 }, { header: "Наименование", width: 36 }, { header: "Артикул WB", width: 14 }]; ws.getRow(1).font = { bold: true }; ws.getColumn(1).numFmt = "@";
+    let tot = 0; for (const x of kqLines(o, new Map(bcCalc().map(r => [r.k, r])))) if (x.qty) { ws.addRow([x.g || "нет GTIN", x.qty, x.vc, x.ts, x.title, Number(x.nm)]); tot += x.qty; }
+    ws.addRow(["Всего", tot]).font = { bold: true }; await kqSave(wb, `Заявка КИЗ ${kqCabName()} ${localISO(new Date(o.at))}.xlsx`);
+  } catch (e) { kqErr("Excel не скачался: " + (e.message || e)); } b.disabled = false;
+}
+$("kq-gt-dl").addEventListener("click", async () => {
+  const b = $("kq-gt-dl"), st = $("kq-gt-st"); if (!dlApi || b.disabled) return; b.disabled = true; st.textContent = "";
+  try {
+    await loadJs(EXCELJS); const g = kqGtin(), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("GTIN", { views: [{ state: "frozen", ySplit: 1 }] });
+    ws.columns = [{ header: "Артикул WB", width: 14 }, { header: "Артикул продавца", width: 26 }, { header: "Размер", width: 14 }, { header: "GTIN", width: 20 }]; ws.getRow(1).font = { bold: true }; ws.getColumn(3).numFmt = "@"; ws.getColumn(4).numFmt = "@";
+    for (const r of bcCalc()) ws.addRow([Number(r.nm), r.vc, r.ts, g.get(r.k) || ""]); await kqSave(wb, `GTIN ${kqCabName()}.xlsx`);
+  } catch (e) { st.textContent = "Не скачалось: " + (e.message || e); } b.disabled = false;
+});
+$("kq-gt-up").addEventListener("change", async e => {
+  const f = e.target.files[0], st = $("kq-gt-st"); if (!f) return; st.textContent = "Читаю файл…";
+  try {
+    if (!kqMine() || KQ.err) throw new Error("данные раздела ещё не загружены");
+    await loadJs(EXCELJS); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer()); const ws = wb.worksheets[0], ok = new Set(bcCalc().map(r => r.k)), cur = kqGtin(), items = [], bad = []; let unk = 0;
+    const H = {}; ws.getRow(1).eachCell((c, i) => { H[String(c.text).trim().toLowerCase()] = i; }); const cn = H["артикул wb"], cs = H["размер"], cg = H["gtin"]; if (!cn || !cs || !cg) throw new Error("нужны колонки «Артикул WB», «Размер», «GTIN»");
+    ws.eachRow((r, n) => { if (n === 1) return; const raw = r.getCell(cg).text.trim(); if (!raw) return; const k = kqK(r.getCell(cn).text.trim(), r.getCell(cs).text.trim()), g = kqNorm(raw); if (!ok.has(k)) unk++; else if (!g) bad.push(n); else if (cur.get(k) !== g) items.push([k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1), g]); });
+    for (let i = 0; i < items.length; i += 500) await api("kiz_act", { cab: sel.cab, op: "gtin", items: items.slice(i, i + 500) }); if (items.length) await kqLoad(true);
+    st.textContent = `Записано GTIN: ${fmt(items.length)}.` + (bad.length ? ` С ошибкой в цифрах, строки: ${bad.slice(0, 15).join(", ")}${bad.length > 15 ? " и другие" : ""}.` : "") + (unk ? ` Не найдено в кабинете: ${fmt(unk)}.` : "");
+  } catch (err) { st.textContent = "Не загрузилось: " + (err.message || err); } e.target.value = "";
 });
 /* ---------- Баркоды: этикетки WB ---------- */
 const bcOff = new Set(); // снятые галочки: ключ nm|размер
@@ -3490,7 +3597,9 @@ function bcLabel(r, wmm, hmm, info, day) {
 const BWIP = "https://cdn.jsdelivr.net/npm/bwip-js@4.11.4/dist/bwip-js-min.js";
 let KZ = { codes: [] }; // загруженные коды: { code, gtin }
 const kzMapKey = () => "sl-gtin-" + sel.cab;
-const kzMap = () => { try { return JSON.parse(localStorage.getItem(kzMapKey()) || "{}"); } catch (e) { return {}; } };
+const kzLoc = () => { try { return JSON.parse(localStorage.getItem(kzMapKey()) || "{}"); } catch (e) { return {}; } };
+// GTIN → размер: общий список из раздела «КИЗ» (если GTIN стоит ровно у одного размера), выбор на этом компьютере важнее
+const kzMap = () => { const m = {}, n = {}; for (const [k, g] of kqGtin()) { m[g] = k; n[g] = (n[g] || 0) + 1; } for (const g in n) if (n[g] > 1) delete m[g]; return { ...m, ...kzLoc() }; };
 const kzMapSet = m => { try { localStorage.setItem(kzMapKey(), JSON.stringify(m)); } catch (e) {} };
 // строка из файла → код маркировки: 01 + GTIN(14) + 21 + серийный…; разделители GS (\x1d) сохраняем, если их потеряли — восстанавливаем перед 91 и 92
 function kzParse(text) {
@@ -3566,7 +3675,7 @@ const kzText = c => "^FNC1" + c.replace(/\^/g, "^094").replace(/\x1d/g, "^FNC1")
 function kzLabels() { const m = kzMap(), by = new Map(bcCalc().map(r => [r.k, r])); return KZ.codes.map(x => ({ ...x, r: by.get(m[x.gtin]) })).filter(x => x.r); }
 function renderKz() {
   const on = $("bc-kind").value === "kiz"; $("kz-box").hidden = !on; $("dp-bc").classList.toggle("kizmode", on); for (const o of $("bc-size").querySelectorAll(".nokzo")) o.disabled = on; if (on && !["58x40", "70x50"].includes($("bc-size").value)) $("bc-size").value = "58x40";
-  if (!on) return;
+  if (!on) return; kqLoad();
   if (!$("kz-month").value) $("kz-month").value = localISO(new Date());
   const g = new Map(); for (const x of KZ.codes) g.set(x.gtin, (g.get(x.gtin) || 0) + 1);
   const m = kzMap(), all = bcCalc(), opts = sel2 => `<option value="">— какой размер? —</option>` + all.map(r => `<option value="${esc(r.k)}"${r.k === sel2 ? " selected" : ""}>${esc(r.vc)} · ${esc(r.ts || "без размера")}</option>`).join("");
@@ -3574,7 +3683,7 @@ function renderKz() {
   $("kz-info").textContent = KZ.codes.length ? `Загружено кодов: ${fmt(KZ.codes.length)} · этикеток к печати: ${fmt(ok)}` + (ok < KZ.codes.length ? ` · без размера: ${fmt(KZ.codes.length - ok)}` : "") : "Коды не загружены.";
   $("kz-warn").textContent = KZ.warn || ""; $("kz-warn").hidden = !KZ.warn;
   $("kz-clear").hidden = !KZ.codes.length;
-  $("kz-gt").innerHTML = g.size ? `<thead><tr><th>GTIN из «Честного знака»</th><th>Кодов</th><th>Размер на этикетке</th></tr></thead><tbody>` + [...g].map(([gt, n]) => `<tr><td style="text-align:left" class="bccode">${gt}</td><td>${fmt(n)}</td><td style="text-align:left"><select class="kzsel" data-g="${gt}">${opts(m[gt])}</select></td></tr>`).join("") + "</tbody>" : "";
+  $("kz-gt").innerHTML = g.size ? `<thead><tr><th>GTIN из файла</th><th>Кодов</th><th>Размер на этикетке</th></tr></thead><tbody>` + [...g].map(([gt, n]) => `<tr><td style="text-align:left" class="bccode">${gt}</td><td>${fmt(n)}</td><td style="text-align:left"><select class="kzsel" data-g="${gt}">${opts(m[gt])}</select></td></tr>`).join("") + "</tbody>" : "";
   $("bc-cnt").textContent = fmt(ok);
 }
 $("bc-kind").addEventListener("change", () => { sel.bcKind = $("bc-kind").value; save(); renderKz(); bcPreview(); });
@@ -3599,7 +3708,7 @@ $("kz-file").addEventListener("change", async e => {
   if (dup) warn.push(`Повторяющихся кодов пропущено: ${fmt(dup)}.`);
   KZ.warn = warn.join(" "); renderKz(); bcPreview(); });
 $("kz-clear").addEventListener("click", () => { KZ.codes = []; KZ.warn = ""; renderKz(); bcPreview(); });
-$("kz-gt").addEventListener("change", e => { const s2 = e.target.closest(".kzsel"); if (!s2) return; const m = kzMap(); if (s2.value) m[s2.dataset.g] = s2.value; else delete m[s2.dataset.g]; kzMapSet(m); renderKz(); bcPreview(); });
+$("kz-gt").addEventListener("change", e => { const s2 = e.target.closest(".kzsel"); if (!s2) return; const m = kzLoc(); if (s2.value) m[s2.dataset.g] = s2.value; else delete m[s2.dataset.g]; kzMapSet(m); renderKz(); bcPreview(); kqLearn(s2.dataset.g, s2.value); });
 const kzMonth = () => { const v = $("kz-month").value || localISO(new Date()), [y, mo, d] = v.split("-"); return `${d}.${mo}.${y}`; }; // фактическая дата, по умолчанию — сегодня
 function kzSize() { const v = $("bc-size").value; return v === "70x50" ? [70, 50] : [58, 40]; }
 // знак «Честный знак»: уголки с галочкой и надпись
@@ -3702,7 +3811,7 @@ const setCode = c => { try { c ? localStorage.setItem("sl-code", c) : localStora
 (() => { const u = new URL(location.href), k = u.searchParams.get("k"); if (k) { setCode(k.trim()); u.searchParams.delete("k"); history.replaceState(null, "", u.pathname + (u.search || "") + u.hash); } })();
 // пока вкладка открыта и видна — раз в 2 минуты отмечаемся на сервере («на сайте сейчас» в Доступах)
 async function remote(action, args = {}) {
-  const r = await fetch(action.startsWith("cabinet_") ? API_URL.replace(/app-api$/, "cabinet-admin") : action.startsWith("card_") ? API_URL.replace(/app-api$/, "card-api") : action.startsWith("apl_") ? API_URL.replace(/app-api$/, "appeal-api") : action.startsWith("art_") ? API_URL.replace(/app-api$/, "art-api") : API_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) });
+  const r = await fetch(action.startsWith("cabinet_") ? API_URL.replace(/app-api$/, "cabinet-admin") : action.startsWith("card_") ? API_URL.replace(/app-api$/, "card-api") : action.startsWith("apl_") ? API_URL.replace(/app-api$/, "appeal-api") : action.startsWith("kiz_") ? API_URL.replace(/app-api$/, "kiz-api") : action.startsWith("art_") ? API_URL.replace(/app-api$/, "art-api") : API_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode(), action, args }) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { setCode(""); showGate(j.error || "Код не подходит"); throw new Error(j.error || "нет доступа"); }
   if (!r.ok) throw new Error(j.error || "ошибка " + r.status);
@@ -3750,6 +3859,8 @@ async function api(action, a) {
     case "comp_match_add": return sqlCall(`select comp_match_add(${sq(a.cab)}::uuid, ${Number(a.own)}, ${Number(a.comp)}) as data`);
     case "compensations": return sqlCall(`select app_compensations(${sq(a.cab)}::uuid, ${sq(a.from)}::date, ${sq(a.to)}::date) as data`);
     case "product_sizes": return sqlCall(`select app_product_sizes(${sq(a.cab)}::uuid, ${sq(a.from)}::date, ${sq(a.to)}::date) as data`);
+    case "kiz_board": return { data: await sqlCall(`select kiz_board(${sq(a.cab)}::uuid) as data`) };
+    case "kiz_act": return sqlCall(`select kiz_act(${sq(a.cab)}::uuid, ${sq(JSON.stringify(a))}::jsonb, ${sq(ME.name || "Руководитель")}) as data`);
     case "art_period": return sqlCall(`select app_article_period(${sq(a.cab)}::uuid, array[${a.wks.map(sq).join(",")}]::date[]) as data`);
     case "card_list": return sqlCall(`select app_card_list(${sq(a.cab)}::uuid) as data`);
     case "card_analysis": return sqlCall(`select app_card_analysis(${sq(a.cab)}::uuid, ${Number(a.nm)}) as data`);
@@ -6038,6 +6149,11 @@ nav.subnav a[aria-current=page]{color:#0b2a3d;background:#bfe3f8;border-color:#8
 }
 @media (max-width:760px){p.ln{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer;position:relative}p.ln::after{content:"ещё";position:absolute;right:0;bottom:0;padding-left:28px;background:linear-gradient(90deg,transparent,var(--bg) 40%);color:var(--teal);font-weight:600}p.ln.open{display:block}p.ln.open::after{content:none}}
 .kzsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:4px 0 14px}.kzsum:empty{display:none}#kz-table input.kzh{width:80px;min-height:34px;text-align:right}#kz-table .m{display:block;font-size:12px;color:var(--mut)}#kz-table tr.kzf td{border-top:1px solid var(--rule)}.kztools{align-items:flex-end}
+.kqbox{border:1px solid var(--rule);border-radius:14px;padding:14px 16px;margin:0 0 20px;background:var(--panel)}.kqbox h3{margin:0 0 10px}#kq-art{min-width:240px}#kz-pad{width:84px}#kq-price{width:130px}
+#kz-table input.kqg{width:178px;min-height:34px;text-align:left;font-variant-numeric:tabular-nums}#kz-table input.bad{border-color:var(--red)}#kz-table .kqx{border:0;background:none;color:var(--mut);cursor:pointer;font-size:18px;min-width:32px;min-height:32px}
+.kqfoot{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:14px}.kqfoot[hidden]{display:none}.kqfoot>div{flex:1 1 260px}.kqfoot b{font-size:20px}.kqfoot .warn,.kqc .warn{color:var(--red)}
+.kqlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;margin:0 0 20px}.kqc{border:1px solid var(--rule);border-radius:14px;padding:14px 16px;background:var(--panel);display:flex;flex-direction:column;gap:8px;min-width:0}.kqc .m{color:var(--mut);font-size:13px}.kqh{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.kqn{font-size:22px;font-weight:700}.kqc ul{margin:0;padding:0;list-style:none;font-size:14px}.kqc li{padding:3px 0;overflow-wrap:anywhere}.kqb{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:auto}.kqb .save{min-height:36px}.kqc label{font-size:13px;color:var(--mut);display:flex;gap:8px;align-items:center}.kqc label input{min-height:34px;flex:1;min-width:0;font-size:14px}.kqgb{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+@media (max-width:760px){#kz-table input{padding:0 8px!important}#kz-table input.kqg{width:142px}#kz-table .kqo{display:none}}
 @media (max-width:760px){#kz-table{min-width:0!important;width:100%;font-size:13px}#kz-table th,#kz-table td{padding:8px 5px!important}#kz-table th{font-size:10px}#kz-table td:first-child .m{display:none}#kz-table input.kzh{width:56px}.kzsum{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.kzsum .kpi{padding:10px 12px}.kzsum .kpi .v{font-size:22px}.kzsum .kpi .l{font-size:12px;hyphens:none!important;word-break:normal;white-space:nowrap}.kzsum .kpi .d{display:none}.kzsum .ki,.kzsum .kgo{display:none}}
 .snarts{min-height:44px;padding:0 14px;border:1px solid var(--rule);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;font-size:15px;text-align:left;cursor:pointer;white-space:nowrap}.snarts::after{content:" ▾";color:var(--mut)}
 .bccode{font-variant-numeric:tabular-nums;letter-spacing:.02em}#bc-art{min-width:280px}#bc-table th,#bc-table td{text-align:left!important}#bc-table input[type=checkbox]{width:20px;height:20px}#bc-table .m{display:block;font-size:12px;color:var(--mut)}
