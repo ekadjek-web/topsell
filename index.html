@@ -188,7 +188,7 @@ tr.res td{font-weight:700;border-top:2px solid var(--ink)}
 
   <h2 style="margin-top:24px">Прибыль по артикулам за неделю</h2>
   <div class="scroll stick"><table class="goods num" id="g-table"></table></div>
-  <p class="note">Прибыль артикула = к перечислению − логистика − хранение и штрафы − реклама по артикулу − себестоимость − налог 2%. Хранение делится по артикулам по отчёту WB о платном хранении. Сумма по артикулам может немного отличаться от прибыли кабинета: реклама здесь — по статистике кампаний, а в прибыли кабинета — удержания WB.</p>
+  <p class="note">Прибыль артикула = к перечислению − логистика − хранение и штрафы − реклама по артикулу − себестоимость − налог 2%. Логистика (вся, с отменами и возвратами), хранение и ДРР — доля от выручки. Хранение делится по артикулам по отчёту WB о платном хранении. Сумма по артикулам может немного отличаться от прибыли кабинета: реклама здесь — по статистике кампаний, а в прибыли кабинета — удержания WB.</p>
 
 </div>
 <div class="ss" data-ss="unit" data-t="Юнит-экономика" id="f-unit">
@@ -1121,6 +1121,11 @@ function spark(vals) {
   const up = vals.at(-1) >= vals[0];
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${up ? "var(--green)" : "var(--red)"}" stroke-width="2"/></svg>`;
 }
+// общее для таблицы артикулов на сайте и в PDF
+const artShr = (a, rev) => a == null || !(N(rev) > 0) ? "—" : pf(pct(a, rev)); // доля от выручки; null — отчёт WB о хранении ещё не загружен
+const artPer = (a, q) => N(q) > 0 ? fmt(Math.round(N(a) / N(q))) : "—";
+// ячейки строки таблицы на сайте, без первой и последней («8 недель»)
+const gCells = (o, buy) => { const ng = N(o.np) < 0 ? "neg" : ""; return `<td>${fmt(o.rev)}</td><td>${fmt(o.sq)}</td><td>${buy}</td><td>${artShr(o.lg, o.rev)}</td><td>${artShr(o.st, o.rev)}</td><td>${fmt(o.ads)}</td><td>${artShr(o.ads, o.rev)}</td><td>${artPer(o.ads, o.sq)}</td><td>${fmt(o.cogs)}</td><td class="${ng}"><b>${fmt(o.np)}</b></td><td class="${ng}">${artPer(o.np, o.sq)}</td><td class="${ng}">${artShr(o.np, o.rev)}</td>`; };
 const gOpen = new Set(), gSz = new Map(), gSzLoad = new Set();
 function gSizeKey(w4) { const ws = [...w4].sort(); return sel.cab + "|" + ws[0] + "|" + sel.week; }
 // период, выбранный в «Финансах»: неделя или месяц (список недель)
@@ -1132,18 +1137,17 @@ function gSizeRows(nm, w4, cw = [sel.week]) {
   if (!rows) {
     if (!gSzLoad.has(key) && live) { gSzLoad.add(key);
       api("product_sizes", { cab: sel.cab, from, to }).then(r => { let x = Array.isArray(r) ? r : r?.rows; if (typeof x === "string") x = JSON.parse(x); gSz.set(key, x || []); }).catch(e => gSz.set(key, { err: e.message || String(e) })).finally(() => { gSzLoad.delete(key); renderGoods(); }); }
-    return `<tr class="sub szr"><td colspan="12" class="m" style="text-align:left;padding-left:56px">${live ? "Загружаю размеры…" : "Размеры появятся, когда сайт подключится к базе."}</td></tr>`;
+    return `<tr class="sub szr"><td colspan="14" class="m" style="text-align:left;padding-left:56px">${live ? "Загружаю размеры…" : "Размеры появятся, когда сайт подключится к базе."}</td></tr>`;
   }
-  if (rows.err) return `<tr class="sub szr"><td colspan="12" class="m" style="text-align:left;padding-left:56px">Не удалось загрузить размеры: ${esc(rows.err)}</td></tr>`;
+  if (rows.err) return `<tr class="sub szr"><td colspan="14" class="m" style="text-align:left;padding-left:56px">Не удалось загрузить размеры: ${esc(rows.err)}</td></tr>`;
   const mine = rows.filter(r => String(r.nm) === String(nm)), my = mine.filter(r => w4.has(String(r.wk).slice(0, 10))), cm = new Map();
-  for (const r of mine) if (cws.has(String(r.wk).slice(0, 10))) { const o = cm.get(r.ts) || { ts: r.ts, rev: 0, sq: 0, lc: 0, ads: 0, cogs: 0, np: 0 }; for (const k of ["rev", "sq", "lc", "ads", "cogs", "np"]) o[k] += N(r[k]); cm.set(r.ts, o); }
+  for (const r of mine) if (cws.has(String(r.wk).slice(0, 10))) { const o = cm.get(r.ts) || { ts: r.ts, rev: 0, sq: 0, lg: 0, st: 0, ads: 0, cogs: 0, np: 0 }; for (const k of ["rev", "sq", "lg", "ads", "cogs", "np"]) o[k] += N(r[k]); o.st = o.st == null || r.st == null ? null : o.st + N(r.st); cm.set(r.ts, o); }
   const cur = [...cm.values()];
-  if (!cur.length) return `<tr class="sub szr"><td colspan="12" class="m" style="text-align:left;padding-left:56px">По размерам за этот период данных нет.</td></tr>`;
+  if (!cur.length) return `<tr class="sub szr"><td colspan="14" class="m" style="text-align:left;padding-left:56px">По размерам за этот период данных нет.</td></tr>`;
   const b4 = ts => { let q = 0, d = 0; for (const r of my) if (r.ts === ts) { q += N(r.sq); d += N(r.dq); } return d ? pf(pct(q, d)) : "—"; };
-  const per = (a, q) => N(q) > 0 ? fmt(Math.round(N(a) / N(q))) : "—";
   const sp = ts => spark(w8.map(wk => mine.filter(r => r.ts === ts && String(r.wk).slice(0, 10) === wk).reduce((t, r) => t + N(r.np), 0)));
-  return cur.sort((a, b) => String(a.ts).localeCompare(String(b.ts), "ru", { numeric: true })).map(r => { const ng = N(r.np) < 0 ? "neg" : "";
-    return `<tr class="sub szr"><td style="text-align:left;padding-left:56px">Размер ${esc(r.ts === "0" ? "без размера" : r.ts)}</td><td>${fmt(r.rev)}</td><td>${fmt(r.sq)}</td><td>${b4(r.ts)}</td><td>${fmt(r.lc)}</td><td>${fmt(r.ads)}</td><td>${per(r.ads, r.sq)}</td><td>${fmt(r.cogs)}</td><td class="${ng}"><b>${fmt(r.np)}</b></td><td class="${ng}">${per(r.np, r.sq)}</td><td>${pf(pct(r.np, r.rev))}</td><td>${sp(r.ts)}</td></tr>`; }).join("");
+  return cur.sort((a, b) => String(a.ts).localeCompare(String(b.ts), "ru", { numeric: true })).map(r =>
+    `<tr class="sub szr"><td style="text-align:left;padding-left:56px">Размер ${esc(r.ts === "0" ? "без размера" : r.ts)}</td>${gCells(r, b4(r.ts))}<td>${sp(r.ts)}</td></tr>`).join("");
 }
 $("g-table").addEventListener("click", e => { if (e.target.closest("a")) return; const tr = e.target.closest("tr.gart"); if (!tr) return; const nm = tr.dataset.nm; if (gOpen.has(nm)) gOpen.delete(nm); else gOpen.add(nm); renderGoods(); });
 $("g-table").addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; const tr = e.target.closest("tr.gart"); if (!tr) return; e.preventDefault(); tr.click(); });
@@ -1155,14 +1159,14 @@ function renderGoods() {
     return;
   }
   const cw = curWeeks(), cws = new Set(cw);
-  const wk = cw.length === 1 ? all.filter(p => p.period_from === cw[0]) : [...all.filter(p => cws.has(p.period_from)).reduce((m, p) => { const o = m.get(p.nm_id); if (!o) m.set(p.nm_id, { ...p }); else { for (const [k, v] of Object.entries(p)) if (typeof v === "number" && k !== "nm_id") o[k] = N(o[k]) + v; o.no_price = o.no_price || p.no_price; } return m; }, new Map()).values()];
+  const wk = cw.length === 1 ? all.filter(p => p.period_from === cw[0]) : [...all.filter(p => cws.has(p.period_from)).reduce((m, p) => { const o = m.get(p.nm_id); if (!o) m.set(p.nm_id, { ...p }); else { for (const [k, v] of Object.entries(p)) if (typeof v === "number" && k !== "nm_id" && k !== "st") o[k] = N(o[k]) + v; o.st = o.st == null || p.st == null ? null : N(o.st) + N(p.st); o.no_price = o.no_price || p.no_price; } return m; }, new Map()).values()];
   const q = ($("g-q").value || "").trim().toLowerCase();
   const subj = {}; for (const r of [...(data.prices || []), ...(data.dims || [])]) if (r.cabinet_id === sel.cab && r.subject) subj[r.nm_id] = r.subject;
   const cSel = $("g-cat"), fc = cSel.value, cats = [...new Set(wk.map(p => subj[p.nm_id] || "Без категории"))].sort((a, b) => a.localeCompare(b, "ru"));
   cSel.innerHTML = `<option value="">Все категории (${wk.length})</option>` + cats.map(c => `<option value="${esc(c)}">${esc(c)} (${wk.filter(p => (subj[p.nm_id] || "Без категории") === c).length})</option>`).join("");
   cSel.value = cats.includes(fc) ? fc : "";
   const fcat = cSel.value;
-  const list = wk.filter(p => !fcat || (subj[p.nm_id] || "Без категории") === fcat).filter(p => !q || String(p.vendor_code).toLowerCase().includes(q) || String(p.title).toLowerCase().includes(q) || String(p.nm_id).includes(q)).sort((a, b) => N(b.rev) - N(a.rev));
+  const list = wk.filter(p => !fcat || (subj[p.nm_id] || "Без категории") === fcat).filter(p => !q || String(p.vendor_code).toLowerCase().includes(q) || String(p.title).toLowerCase().includes(q) || String(p.nm_id).includes(q)).sort((a, b) => N(b.np) - N(a.np) || N(b.rev) - N(a.rev)); // как в PDF: по убыванию прибыли
   const tot = wk.reduce((s, p) => s + N(p.np), 0), loss = wk.filter(p => N(p.np) < 0), noPrice = new Set(all.filter(p => p.no_price).map(p => p.nm_id));
   const best = [...wk].sort((a, b) => N(b.np) - N(a.np))[0];
   $("g-title").textContent = best ? `Лучший артикул ${cw.length > 1 ? "месяца" : "недели"} — ${best.vendor_code}: ${fmt(best.np)} сом прибыли` : "Товары";
@@ -1172,13 +1176,14 @@ function renderGoods() {
     kpi("Себестоимость проданного товара", fmt(wk.reduce((t, p) => t + N(p.cogs), 0)), " сом", noPrice.size ? `<div class="d down">у ${noPrice.size} арт. нет себестоимости · <a href="#goods" onclick="document.getElementById('prc').scrollIntoView({behavior:'smooth',block:'start'});return false">заполнить ↑</a></div>` : "") +
     kpi("Остаток на складах WB", fmt(stock), " шт.", "");
   const w4 = cw.length > 1 ? cws : new Set(data.weeks.filter(w => w.cabinet_id === sel.cab && String(w.period_from).slice(0, 10) <= sel.week).map(w => String(w.period_from).slice(0, 10)).sort().slice(-4));
-  const b4 = nm => { let q = 0, d = 0; for (const p of all) if (p.nm_id === nm && w4.has(p.period_from)) { q += N(p.sq); d += N(p.dq); } return d ? `<b>${pf(pct(q, d))}</b>` : "—"; };
+  const b4 = (...nms) => { const ids = new Set(nms); let q = 0, d = 0; for (const p of all) if (ids.has(p.nm_id) && w4.has(p.period_from)) { q += N(p.sq); d += N(p.dq); } return d ? `<b>${pf(pct(q, d))}</b>` : "—"; };
   const hist = nm => all.filter(p => p.nm_id === nm).sort((a, b) => a.period_from < b.period_from ? -1 : 1).map(p => N(p.np));
-  $("g-table").innerHTML = `<thead><tr><th>Артикул</th><th>Выручка</th><th>Продажи</th><th title="Продажи ÷ доставки за 4 недели по выбранную включительно">Выкуп за 4 нед.</th><th>Логистика отмен</th><th>Реклама</th><th title="Реклама ÷ продажи (шт.)">Реклама на ед.</th><th>Себест.</th><th>Прибыль</th><th title="Прибыль ÷ продажи (шт.)">Прибыль на ед.</th><th>Маржа</th><th>8 недель</th></tr></thead><tbody>` +
+  const gTot = () => { if (!fcat || !list.length) return ""; const S = k => list.reduce((t, p) => t + N(p[k]), 0); // общего «Итого» на сайте нет (Эка, 2026-12-28)
+    return `<tr class="tot"><td><b>Итого: ${esc(fcat)}</b></td>${gCells({ rev: S("rev"), sq: S("sq"), lg: S("lg"), st: list.some(p => p.st == null) ? null : S("st"), ads: S("ads"), cogs: S("cogs"), np: S("np") }, b4(...list.map(p => p.nm_id)))}<td></td></tr>`; };
+  $("g-table").innerHTML = `<thead><tr><th>Артикул</th><th>Выручка</th><th>Продажи</th><th title="Продажи ÷ доставки за 4 недели по выбранную включительно">Выкуп за 4 нед.</th><th title="Вся логистика, с отменами и возвратами, ÷ выручка">Логистика, %</th><th title="Хранение ÷ выручка">Хранение, %</th><th>Реклама</th><th title="Реклама ÷ выручка">ДРР, %</th><th title="Реклама ÷ продажи (шт.)">Реклама на ед.</th><th>Себест.</th><th>Прибыль</th><th title="Прибыль ÷ продажи (шт.)">Прибыль на ед.</th><th>Маржа</th><th>8 недель</th></tr></thead><tbody>` +
     list.map(p => `<tr class="clk gart" data-nm="${esc(p.nm_id)}" tabindex="0" aria-expanded="${gOpen.has(String(p.nm_id))}" title="Показать по размерам"><td><div class="pa">${(data.photos || {})[p.nm_id] ? `<img src="${data.photos[p.nm_id]}" alt="" loading="lazy">` : '<span class="noimg"></span>'}<div><span class="t">${esc(p.vendor_code)} <span class="chev">${gOpen.has(String(p.nm_id)) ? "▾" : "▸"}</span>${noPrice.has(p.nm_id) ? '<span class="tag">нет себестоимости</span>' : ""}</span><span class="m">${esc(p.title)} · WB ${esc(p.nm_id)}</span></div></div></td>
-      <td>${fmt(p.rev)}</td><td>${fmt(p.sq)}</td><td>${b4(p.nm_id)}</td><td>${fmt(p.lc)}</td><td>${fmt(p.ads)}</td><td>${N(p.sq) > 0 ? fmt(Math.round(N(p.ads) / N(p.sq))) : "—"}</td><td>${fmt(p.cogs)}</td>
-      <td class="${N(p.np) < 0 ? "neg" : ""}"><b>${fmt(p.np)}</b></td><td class="${N(p.np) < 0 ? "neg" : ""}">${N(p.sq) > 0 ? fmt(Math.round(N(p.np) / N(p.sq))) : "—"}</td><td>${pf(pct(p.np, p.rev))}</td><td>${spark(hist(p.nm_id))}</td></tr>` + (gOpen.has(String(p.nm_id)) ? gSizeRows(p.nm_id, w4, cw) : "")).join("") +
-    (fcat && list.length ? (() => { const S = k => list.reduce((t, p) => t + N(p[k]), 0), sq = S("sq"), dq = S("dq"); return `<tr class="tot"><td><b>Итого: ${esc(fcat)}</b></td><td><b>${fmt(S("rev"))}</b></td><td><b>${fmt(sq)}</b></td><td></td><td><b>${fmt(S("lc"))}</b></td><td><b>${fmt(S("ads"))}</b></td><td><b>${sq > 0 ? fmt(Math.round(S("ads") / sq)) : "—"}</b></td><td><b>${fmt(S("cogs"))}</b></td><td class="${S("np") < 0 ? "neg" : ""}"><b>${fmt(S("np"))}</b></td><td class="${S("np") < 0 ? "neg" : ""}"><b>${sq > 0 ? fmt(Math.round(S("np") / sq)) : "—"}</b></td><td>${pf(pct(S("np"), S("rev")))}</td><td></td></tr>`; })() : "") + "</tbody>";
+      ${gCells(p, b4(p.nm_id))}<td>${spark(hist(p.nm_id))}</td></tr>` + (gOpen.has(String(p.nm_id)) ? gSizeRows(p.nm_id, w4, cw) : "")).join("") +
+    gTot() + "</tbody>";
   renderPlan();
 }
 const plOpen = new Set(), plOn = new Set(), plLossIn = new Set(); let plRisk = false, plArts = new Map(), plSizeRows = () => "", plList = [];
@@ -2537,8 +2542,7 @@ function reportPages(detail = false) {
     const lastWk = lastWk0, w4 = new Set(data.weeks.filter(x => x.cabinet_id === sel.cab && String(x.period_from).slice(0, 10) <= lastWk).map(x => String(x.period_from).slice(0, 10)).sort().slice(-4));
     const b4m = new Map(); for (const p of data.products) if (p.cabinet_id === sel.cab && w4.has(String(p.period_from).slice(0, 10))) { const o = b4m.get(p.nm_id) || [0, 0]; o[0] += N(p.sq); o[1] += N(p.dq); b4m.set(p.nm_id, o); }
     const b4 = ids => { let q = 0, d = 0; for (const id of ids) { const o = b4m.get(id); if (o) { q += o[0]; d += o[1]; } } return d ? pf(pct(q, d)) : "—"; };
-    const per1 = (a, q) => N(q) > 0 ? fmt(Math.round(N(a) / N(q))) : "—";
-    const shr = (a, rev) => a == null || !(N(rev) > 0) ? "—" : pf(pct(a, rev)); // доля от выручки; st = null — отчёт WB о хранении ещё не загружен
+    const per1 = artPer, shr = artShr;
     const cells = (o, ids, name) => { const ng = N(o.np) < 0 ? "neg" : ""; return `<td>${name}</td><td><b>${fmt(o.rev)}</b></td><td>${fmt(o.sq)}</td><td>${b4(ids)}</td><td>${shr(o.lg, o.rev)}</td><td>${shr(o.st, o.rev)}</td><td>${fmt(o.ads)}</td><td>${shr(o.ads, o.rev)}</td><td>${per1(o.ads, o.sq)}</td><td>${fmt(o.cogs)}</td><td class="${ng}"><b>${fmt(o.np)}</b></td><td class="${ng}">${per1(o.np, o.sq)}</td><td class="${ng}">${shr(o.np, o.rev)}</td>`; };
     const row = p => `<tr>${cells(p, [p.nm_id], `<div class="pr">${ph[p.nm_id] ? `<img src="${ph[p.nm_id]}">` : "<i></i>"}<div><b>${esc(p.vendor_code)}</b><span>WB ${esc(p.nm_id)}</span></div></div>`)}</tr>`;
     // «Детально»: все артикулы и под каждым — размеры за период отчёта
@@ -5273,7 +5277,7 @@ $("reload").addEventListener("click", async () => {
   }
   loadLive();
 });
-addEventListener("claude:export", e => e.detail?.setRows?.("#g-table", (data.products || []).filter(p => p.cabinet_id === sel.cab && String(p.period_from).slice(0, 10) === sel.week).map(p => ({ "Артикул": p.vendor_code, "Название": p.title, "Выручка": p.rev, "Продажи": p.sq, "Реклама": p.ads, "Реклама на ед.": N(p.sq) > 0 ? Math.round(N(p.ads) / N(p.sq)) : null, "Прибыль": p.np, "Прибыль на ед.": N(p.sq) > 0 ? Math.round(N(p.np) / N(p.sq)) : null }))));
+addEventListener("claude:export", e => e.detail?.setRows?.("#g-table", (data.products || []).filter(p => p.cabinet_id === sel.cab && String(p.period_from).slice(0, 10) === sel.week).sort((a, b) => N(b.np) - N(a.np)).map(p => ({ "Артикул": p.vendor_code, "Название": p.title, "Выручка": p.rev, "Продажи": p.sq, "Логистика": p.lg, "Хранение": p.st, "Реклама": p.ads, "Реклама на ед.": N(p.sq) > 0 ? Math.round(N(p.ads) / N(p.sq)) : null, "Прибыль": p.np, "Прибыль на ед.": N(p.sq) > 0 ? Math.round(N(p.np) / N(p.sq)) : null }))));
 
 buildSubnav(); buildMobileNav();
 route();
@@ -5845,7 +5849,7 @@ h2{letter-spacing:-.02em}
 #cp-table td .m{display:block}
 /* меню для телефона */
 .tabbar,.drawer,.drawer-bg{display:none}
-#g-table tr.szr td{background:var(--soft);font-size:13px;padding-top:6px;padding-bottom:6px}#g-table tr.gart[aria-expanded=true] td{border-bottom-color:transparent}
+#g-table tr.tot td{background:var(--soft);border-top:2px solid var(--rule);font-weight:700}@media(min-width:761px){#g-table{font-size:13px}#g-table th{font-size:11px;letter-spacing:0}#g-table th,#g-table td{padding:10px 6px}#g-table th:first-child,#g-table td:first-child{padding-left:14px}#g-table th:last-child,#g-table td:last-child{padding-right:14px}#g-table .spark{width:64px}#g-table td:first-child{min-width:190px}}@media(max-width:1400px){.scroll.stick:has(> #g-table){overflow-x:auto}.scroll.stick:has(> #g-table) thead th{position:static}}@media(max-width:760px){#g-table th,#g-table td{padding-left:4px!important;padding-right:4px!important}#g-table .pa{gap:6px}#g-table .t{overflow-wrap:anywhere}}#g-table tr.szr td{background:var(--soft);font-size:13px;padding-top:6px;padding-bottom:6px}#g-table tr.gart[aria-expanded=true] td{border-bottom-color:transparent}
 .msel{position:relative;display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .msbtn{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;min-width:16em;padding:0 12px;border:1px solid var(--rule);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;font-size:15px;cursor:pointer;text-align:left}
 .mspan{position:absolute;top:100%;left:0;z-index:40;margin-top:6px;width:min(380px,calc(100vw - 32px));background:var(--panel);border:1px solid var(--rule);border-radius:14px;box-shadow:0 14px 36px rgba(0,0,0,.28);padding:10px;display:grid;gap:8px}
@@ -5936,7 +5940,7 @@ nav.subnav a[aria-current=page]{color:#0b2a3d;background:#bfe3f8;border-color:#8
 }
 @media (max-width:760px){
   /* телефон: в широких таблицах — только главные колонки */
-  #g-table th:nth-child(3),#g-table td:nth-child(3),#g-table th:nth-child(4),#g-table td:nth-child(4),#g-table th:nth-child(5),#g-table td:nth-child(5),#g-table th:nth-child(6),#g-table td:nth-child(6),#g-table th:nth-child(7),#g-table td:nth-child(7),#g-table th:nth-child(8),#g-table td:nth-child(8),#g-table th:nth-child(12),#g-table td:nth-child(12){display:none}
+  #g-table th:nth-child(3),#g-table td:nth-child(3),#g-table th:nth-child(4),#g-table td:nth-child(4),#g-table th:nth-child(5),#g-table td:nth-child(5),#g-table th:nth-child(6),#g-table td:nth-child(6),#g-table th:nth-child(7),#g-table td:nth-child(7),#g-table th:nth-child(8),#g-table td:nth-child(8),#g-table th:nth-child(9),#g-table td:nth-child(9),#g-table th:nth-child(10),#g-table td:nth-child(10),#g-table th:nth-child(14),#g-table td:nth-child(14){display:none}
   #pl-table th:nth-child(3),#pl-table td:nth-child(3),#pl-table th:nth-child(4),#pl-table td:nth-child(4),#pl-table th:nth-child(6),#pl-table td:nth-child(6),#pl-table th:nth-child(8),#pl-table td:nth-child(8),#pl-table th:nth-child(9),#pl-table td:nth-child(9){display:none}
   #g-lost th:nth-child(2),#g-lost td:nth-child(2),#g-lost th:nth-child(4),#g-lost td:nth-child(4){display:none}
   #ad-dc th:nth-child(2),#ad-dc td:nth-child(2),#ad-dc th:nth-child(6),#ad-dc td:nth-child(6){display:none}
