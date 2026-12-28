@@ -2358,7 +2358,11 @@ function renderExtra() {
 
 /* ---------- PDF-отчёт за неделю ---------- */
 const loadJs = src => new Promise((ok, no) => { if ([...document.scripts].some(x => x.src === src)) return ok(); const el = document.createElement("script"); el.src = src; el.onload = ok; el.onerror = () => no(new Error("load " + src)); document.head.appendChild(el); });
-(async () => { await waitDl(); $("pdf-btn").hidden = false; $("pdf-det").hidden = false; })(); // отчёт руководителю (#pdf-full) временно скрыт — дорабатывается
+// скачивать отчёт о прибыли могут только руководитель и бухгалтер; роль известна после загрузки данных, до этого кнопка скрыта
+let pdfDl = false, pdfRole = false;
+const canPdf = () => pdfRole && (isOwner() || ME.perms?.role === "acc");
+function pdfAccess() { const ok = pdfDl && canPdf(); $("pdf-btn").hidden = !ok; $("pdf-det").hidden = !ok; if (pdfRole && !canPdf()) $("pdf-full").hidden = true; }
+(async () => { await waitDl(); pdfDl = true; pdfAccess(); })(); // отчёт руководителю (#pdf-full) временно скрыт — дорабатывается
 // Оферта КР п. 5.6: мотивированные замечания к Отчёту — 7 календарных дней с момента размещения Отчёта
 const penDue = p => isoPlus(String(p.cd || isoPlus(String(p.wk).slice(0, 10), 7)).slice(0, 10), 7);
 const NO_APPEAL = [/хранение возвратов на ПВЗ/i];   // штрафы, которые не оспариваем
@@ -2606,6 +2610,7 @@ const PDF_CSS = `.rp{position:fixed;left:-10000px;top:0;width:794px;font-family:
 .rp .pt td{padding:3px 6px}.rp .pr{width:150px;gap:6px}.rp .pr img,.rp .pr>i{width:20px;height:27px;border-radius:3px}.rp .pr span{font-size:8.5px}.rp .pt tr.rest td{background:#f6f8f9;padding:7px 6px}
 .rp .ph{padding-bottom:10px;margin-bottom:16px}.rp h2{font-size:22px}.rp .sub2{font-size:12px;margin:0 0 14px}`;
 async function runPdf(detail) {
+  if (!canPdf()) return;
   const btn = $("pdf-btn"), st = $("pdf-st"); if (btn.disabled) return;
   btn.disabled = true;
   if (!live || !data.products.some(p => p.cabinet_id === sel.cab)) { st.textContent = "Загружаю данные по артикулам…"; await loadLive(); }
@@ -2757,6 +2762,7 @@ async function makePdf(rep, st) {
   } finally { host.remove(); }
 }
 $("pdf-full").addEventListener("click", async () => {
+  if (!canPdf()) return;
   const btn = $("pdf-full"), st = $("pdf-st"); if (btn.disabled) return; btn.disabled = true;
   try {
     if (!live || !data.products.some(p => p.cabinet_id === sel.cab)) { st.textContent = "Загружаю данные…"; await loadLive(); }
@@ -3693,7 +3699,7 @@ function applyRole() {
   const rl = own ? "руководитель" : (ROLES[(ME.perms || {}).role] || [])[0]?.toLowerCase() || "сотрудник";
   $("who").hidden = MODE !== "remote"; $("who").textContent = ME.name ? `${ME.name} · ${rl}${myPerms().edit ? "" : " · только просмотр"}` : "";
   $("logout").hidden = MODE !== "remote"; $("team-btn").hidden = !own; $("cabs-btn").hidden = !own;
-  document.documentElement.classList.toggle("role-mgr", !own);
+  document.documentElement.classList.toggle("role-mgr", !own); pdfRole = true; pdfAccess();
   for (const id of ["prc-file", "u-rdef"]) { const el = $(id); if (el) el.disabled = !own; }
   U_RATE.forEach(k => { const el = $("u-" + k); if (el) el.readOnly = !own; });
   applyPerms(); if (!canSee(location.hash.slice(1) || "obzor", location.hash === "#goods" ? goodsSub() : null)) location.hash = firstView();
