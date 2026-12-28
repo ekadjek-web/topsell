@@ -3347,7 +3347,7 @@ function bcEac(x, X, Y, W, H) { // знак ЕАС: Е, А (как П с пер�
   const C = X + (lw + gap) * 2; x.fillRect(C, Y, t, H); x.fillRect(C, Y, lw, t); x.fillRect(C, Y + H - t, lw, t);
 }
 // значки ухода для стандартной этикетки (как на образце): ЕАС, стирка 30° (деликатная), не сушить в барабане, глажка одной точкой, не отбеливать
-function careBlock(x, X, Y, cw, ch, wash) {
+function careBlock(x, X, Y, cw, ch, wash, mid) { // mid — треугольник посередине между столбцами
   x.save(); x.strokeStyle = "#000"; x.fillStyle = "#000"; x.lineJoin = "round"; x.lineCap = "round";
   const lw = Math.max(1.5, ch * 0.065); x.lineWidth = lw; const g = cw * 0.12, w = cw - g * 2, h = ch * 0.78;
   const cell = (i, j) => [X + i * cw + g, Y + j * ch + (ch - h) / 2];
@@ -3366,7 +3366,7 @@ function careBlock(x, X, Y, cw, ch, wash) {
     x.beginPath(); x.moveTo(a + w * 0.5, y1); x.quadraticCurveTo(a + w * 0.5, b + h * 0.14, a + w * 0.7, b + h * 0.14); x.lineTo(a + w * 0.8, b + h * 0.14); x.quadraticCurveTo(a + w * 0.92, b + h * 0.14, a + w * 0.92, y1); x.stroke();
     x.beginPath(); x.arc(a + w * 0.62, (y1 + y2) / 2, Math.max(1.5, h * 0.07), 0, Math.PI * 2); x.fill(); }
   // не отбеливать: треугольник с крестом, по центру третьего ряда
-  { const a = X + cw / 2 - w / 2, b = Y + 2 * ch + (ch - h) / 2; x.beginPath(); x.moveTo(a + w / 2, b); x.lineTo(a + w, b + h); x.lineTo(a, b + h); x.closePath(); x.stroke();
+  { const a = X + (mid ? cw : cw / 2) - w / 2, b = Y + 2 * ch + (ch - h) / 2; x.beginPath(); x.moveTo(a + w / 2, b); x.lineTo(a + w, b + h); x.lineTo(a, b + h); x.closePath(); x.stroke();
     x.beginPath(); x.moveTo(a + w * 0.1, b + h * 0.12); x.lineTo(a + w * 0.9, b + h * 1.02); x.moveTo(a + w * 0.9, b + h * 0.12); x.lineTo(a + w * 0.1, b + h * 1.02); x.stroke(); }
   x.restore();
 }
@@ -3513,46 +3513,37 @@ $("kz-file").addEventListener("change", async e => {
 $("kz-clear").addEventListener("click", () => { KZ.codes = []; KZ.warn = ""; renderKz(); bcPreview(); });
 $("kz-gt").addEventListener("change", e => { const s2 = e.target.closest(".kzsel"); if (!s2) return; const m = kzMap(); if (s2.value) m[s2.dataset.g] = s2.value; else delete m[s2.dataset.g]; kzMapSet(m); renderKz(); bcPreview(); });
 const kzMonth = () => { const v = $("kz-month").value || localISO(new Date()), [y, mo, d] = v.split("-"); return `${d}.${mo}.${y}`; }; // фактическая дата, по умолчанию — сегодня
-const madeIn = c => { c = (c || "Кыргызстан").trim(); const L = { "Кыргызстан": "Кыргызстане", "Киргизия": "Киргизии", "Россия": "России", "Казахстан": "Казахстане", "Узбекистан": "Узбекистане", "Китай": "Китае", "Турция": "Турции", "Беларусь": "Беларуси" }; return L[c] ? "Сделано в " + L[c] : "Страна: " + c; };
-function kzIcons(x, X, Y, h, wash) { // значки ухода: стирка (таз с температурой), сушка (квадрат с чертой), химчистка (P в круге)
-  x.save(); x.strokeStyle = "#000"; x.fillStyle = "#000"; x.lineWidth = Math.max(2, h * 0.07); x.lineJoin = "round";
-  const w = h * 1.25; // таз
-  x.beginPath(); x.moveTo(X, Y + h * 0.18); x.lineTo(X + w * 0.12, Y + h); x.lineTo(X + w * 0.88, Y + h); x.lineTo(X + w, Y + h * 0.18); x.stroke();
-  x.beginPath(); x.moveTo(X + w * 0.02, Y + h * 0.3); for (let i = 1; i <= 4; i++) x.quadraticCurveTo(X + w * (0.125 * (2 * i - 1)), Y + h * (i % 2 ? 0.16 : 0.44), X + w * 0.25 * i - (i === 4 ? w * 0.02 : 0), Y + h * 0.3); x.stroke();
-  x.font = `bold ${h * 0.42}px Arial, sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(wash, X + w / 2, Y + h * 0.68);
-  const X2 = X + w + h * 0.45; x.strokeRect(X2, Y + h * 0.05, h * 0.9, h * 0.9); x.beginPath(); x.moveTo(X2 + h * 0.45, Y + h * 0.22); x.lineTo(X2 + h * 0.45, Y + h * 0.78); x.stroke();
-  const X3 = X2 + h * 0.9 + h * 0.45 + h * 0.45; x.beginPath(); x.arc(X3, Y + h / 2, h * 0.45, 0, Math.PI * 2); x.stroke(); x.font = `bold ${h * 0.5}px Arial, sans-serif`; x.fillText("P", X3, Y + h * 0.53);
-  x.restore(); return X3 + h * 0.45;
-}
 function kzSize() { const v = $("bc-size").value; return v === "70x50" ? [70, 50] : [58, 40]; }
-function kzLabel(r, code, info, month, wash, W0 = 58, H0 = 40) {
+// знак «Честный знак»: уголки с галочкой и надпись
+function kzSign(x, X, Y, w) {
+  const h = w * 0.33, q = h * 0.3, t = h * 0.13; x.save(); x.strokeStyle = "#000"; x.fillStyle = "#000"; x.lineWidth = t; x.lineJoin = "round";
+  for (const [cx, cy, sx, sy] of [[X, Y, 1, 1], [X + h, Y, -1, 1], [X, Y + h, 1, -1], [X + h, Y + h, -1, -1]]) { x.beginPath(); x.moveTo(cx + sx * q, cy + sy * t / 2); x.lineTo(cx + sx * t / 2, cy + sy * t / 2); x.lineTo(cx + sx * t / 2, cy + sy * q); x.stroke(); }
+  x.lineWidth = t * 1.3; x.beginPath(); x.moveTo(X + h * 0.24, Y + h * 0.5); x.lineTo(X + h * 0.44, Y + h * 0.7); x.lineTo(X + h * 0.78, Y + h * 0.34); x.stroke();
+  x.textBaseline = "alphabetic"; x.textAlign = "left"; const tx = X + h * 1.3, tw = w - h * 1.3, line = (s, y) => { x.font = "900 100px Arial, sans-serif"; x.font = `900 ${100 * tw / x.measureText(s).width}px Arial, sans-serif`; x.fillText(s, tx, y); };
+  line("ЧЕСТНЫЙ", Y + h * 0.4); line("ЗНАК", Y + h * 0.95); x.restore();
+}
+// порядок как на образце Эки (28.12.2026): штрихкод, баркод, продавец; слева надписи, в середине значки, справа КИЗ; внизу порядковый номер
+function kzLabel(r, code, info, month, wash, W0 = 58, H0 = 40, num = 1) {
   const k = 12 * Math.min(W0 / 58, H0 / 40), c = document.createElement("canvas"); c.width = W0 * 12; c.height = H0 * 12; const x = c.getContext("2d");
   x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.fillStyle = "#000"; x.textBaseline = "top"; x.imageSmoothingEnabled = false;
-  const pad = 2 * k, dm = 14.5 * k;
+  const pad = 2 * k, W = c.width - pad * 2, dm = 12.5 * k, b = document.createElement("canvas"), bh = Math.round(9.6 * k), bo = { format: "CODE128", height: bh, displayValue: false, margin: 0 };
+  JsBarcode(b, r.bc, { ...bo, width: 1 }); JsBarcode(b, r.bc, { ...bo, width: Math.max(1, Math.floor(W / b.width)) }); // целое число точек на полоску — ровная печать
+  x.drawImage(b, Math.round((c.width - b.width) / 2), Math.round(1.2 * k));
+  let y = 1.2 * k + bh + 0.4 * k; x.textAlign = "center"; x.font = `${2 * k}px Arial, sans-serif`; x.fillText(r.bc, c.width / 2, y); y += 2.1 * k;
+  if (info.seller) { x.fillText(info.seller, c.width / 2, y); y += 2.3 * k; }
+  x.textAlign = "left"; const top = y + 0.2 * k, dx = c.width - pad - dm;
   if (code) { const d = document.createElement("canvas"), o = { bcid: "datamatrix", text: kzText(code), parsefnc: true, scale: 1, padding: 0 }; bwipjs.toCanvas(d, o);
-    const mods = d.width, sc = Math.max(1, Math.floor(dm / mods)); bwipjs.toCanvas(d, { ...o, scale: sc }); const sz = mods * sc; x.drawImage(d, pad + (dm - sz) / 2, 1.5 * k + (dm - sz) / 2, sz, sz); }
-  else { x.strokeStyle = "#999"; x.setLineDash([6, 6]); x.strokeRect(pad, 1.5 * k, dm, dm); x.setLineDash([]); x.font = `${2.2 * k}px Arial, sans-serif`; x.fillStyle = "#888"; x.textAlign = "center"; x.fillText("КИЗ", pad + dm / 2, 1.5 * k + dm / 2 - k); x.fillStyle = "#000"; }
-  const bx = pad + dm + 3 * k, bw = c.width - bx - pad, bh = 11 * k, b = document.createElement("canvas");
-  JsBarcode(b, r.bc, { format: "CODE128", width: 3, height: bh, displayValue: false, margin: 0 }); x.drawImage(b, bx, 1.5 * k, bw, bh);
-  x.font = `${2.6 * k}px Arial, sans-serif`; x.textAlign = "center"; x.fillText(r.bc, bx + bw / 2, 1.5 * k + bh + 0.4 * k); x.textAlign = "left";
-  let y = 17.4 * k; const tw = c.width - pad * 2, fit = (t, f, w, bold) => { x.font = `${bold ? "bold " : ""}${f}px Arial, sans-serif`; while (f > 1.5 * k && x.measureText(t).width > w) { f -= 0.1 * k; x.font = `${bold ? "bold " : ""}${f}px Arial, sans-serif`; } let s = t; while (s.length > 2 && x.measureText(s).width > w) s = s.slice(0, -2) + "…"; return s; };
-  const title = subj1(r.subj) || r.title || "";
-  if (title) { x.fillText(fit(title, 2.7 * k, tw, true), pad, y); y += 3.4 * k; }
-  const eacW = 8.5 * k, lw = tw - eacW - 2 * k;
-  const ln = [r.comp && `Состав: ${r.comp}`, `Артикул: ${r.nm}`, r.brand && `Бренд: ${r.brand}`].filter(Boolean), bw2 = wash ? tw * 0.56 : tw;
-  // поставщик и адрес — как на стандартной этикетке, если реквизиты заполнены
-  const sup = info.address ? `Поставщик: ${[info.seller, info.address].filter(Boolean).join(", ")}` : "";
-  const nLines = ln.length + 1 + 2 + (sup ? 1 : 0), lh = Math.min(2.75 * k, (c.height - y - 1.4 * k - 0.6 * k) / nLines);
-  let f = Math.min(2.3 * k, lh * 0.84); x.font = `${f}px Arial, sans-serif`; // один размер шрифта для всех строк: подбираем по самой длинной
-  const need = [...ln.map(t => [t, lw]), [`Дата производства: ${month}`, bw2], [madeIn(info.country), bw2]];
-  while (f > 1.6 * k && need.some(([t, w]) => x.measureText(t).width > w)) { f -= 0.05 * k; x.font = `${f}px Arial, sans-serif`; }
-  for (const t of ln) { x.font = `${f}px Arial, sans-serif`; x.fillText(fit(t, f, lw), pad, y); y += lh; }
-  x.font = `${f}px Arial, sans-serif`; x.fillText(`Размер: ${r.ts || "—"}`, pad, y); if (r.color) x.fillText(fit(`Цвет: ${r.color}`, f, lw * 0.55), pad + lw * 0.45, y);
-  bcEac(x, c.width - pad - eacW, 20.6 * k, eacW, eacW * 0.62);
-  const yb = c.height - 1.4 * k - lh * (sup ? 3 : 2); x.font = `${f}px Arial, sans-serif`;
-  x.fillText(fit(`Дата производства: ${month}`, f, bw2), pad, yb); x.font = `${f}px Arial, sans-serif`; x.fillText(fit(madeIn(info.country), f, bw2), pad, yb + lh);
-  if (sup) { x.font = `${f}px Arial, sans-serif`; x.fillText(fit(sup, f, tw), pad, yb + lh * 2); }
-  const ih = Math.min(4 * k, lh * 2 - 0.3 * k); if (wash) kzIcons(x, pad + tw * 0.6, yb + (lh * 2 - ih) / 2, ih, wash);
+    const mods = d.width, sc = Math.max(1, Math.floor(dm / mods)); bwipjs.toCanvas(d, { ...o, scale: sc }); const sz = mods * sc; x.drawImage(d, Math.round(dx + (dm - sz)), Math.round(top), sz, sz); }
+  else { x.strokeStyle = "#999"; x.setLineDash([6, 6]); x.strokeRect(dx, top, dm, dm); x.setLineDash([]); x.font = `${2.2 * k}px Arial, sans-serif`; x.fillStyle = "#888"; x.textAlign = "center"; x.fillText("КИЗ", dx + dm / 2, top + dm / 2 - k); x.fillStyle = "#000"; x.textAlign = "left"; }
+  kzSign(x, dx + 0.6 * k, top + dm + 1.4 * k, dm - 1.2 * k);
+  const cw = 5 * k, ch = 5 * k, ix = dx - 1.6 * k - cw * 2, iy = top + 1.8 * k;
+  if (wash) careBlock(x, ix, iy, cw, ch, wash, true); else bcEac(x, ix + cw * 0.5, iy, cw, cw * 0.8);
+  const nf = 3 * k, bottom = c.height - nf - 0.8 * k, tw = ix - pad - 0.6 * k, avail = bottom - top - 0.2 * k;
+  const lines = [subj1(r.subj) || r.title, `Артикул: ${r.vc}`, r.color && `Цвет: ${r.color}`, `Размер: ${r.ts || "—"}`, `Страна: ${(info.country || "Кыргызстан").trim()}`, r.brand && `Бренд: ${r.brand}`, r.comp && `Состав: ${r.comp}`, `Дата производства: ${month}`, info.address && `Адрес поставщика: ${info.address}`].filter(Boolean); // vc — артикул продавца
+  const wrap = f => { x.font = `${f}px Arial, sans-serif`; const out = []; for (const l of lines) { let cur = ""; for (const wd of String(l).split(/\s+/)) { const t = cur ? cur + " " + wd : wd; if (!cur || x.measureText(t).width <= tw) cur = t; else { out.push(cur); cur = wd; } } if (cur) out.push(cur); } return out; };
+  let f = 2.1 * k, rows = wrap(f); while (f > 1.3 * k && rows.length * f * 1.14 > avail) { f -= 0.05 * k; rows = wrap(f); }
+  y = top; for (const t of rows) { let q = t; while (q.length > 2 && x.measureText(q).width > tw) q = q.slice(0, -2) + "…"; x.fillText(q, pad, y); y += f * 1.14; }
+  x.font = `${nf}px Arial, sans-serif`; x.textAlign = "center"; x.fillText(String(num), c.width / 2, bottom);
   return c.toDataURL("image/png");
 }
 $("bc-pdf").addEventListener("click", async () => {
@@ -3588,7 +3579,8 @@ async function kzPdf() {
     const { jsPDF } = window.jspdf, cab = (data.cabinets.find(c => c.id === sel.cab) || {}).name || "", info = bcInfo(), month = kzMonth(), wash = $("kz-wash").value;
     const cmp = (p, q) => String(p.r.vc).localeCompare(String(q.r.vc), "ru", { numeric: true }) || String(p.r.ts).localeCompare(String(q.r.ts), "ru", { numeric: true });
     const [w, h] = kzSize(), pdf = new jsPDF({ unit: "mm", format: [w, h], orientation: "landscape", compress: true }); let n = 0;
-    for (const L of list.sort(cmp)) { if (n) pdf.addPage([w, h], "landscape"); pdf.addImage(kzLabel(L.r, L.code, info, month, wash, w, h), "PNG", 0, 0, w, h, undefined, "FAST"); n++; if (n % 50 === 0) { st.textContent = `Готовлю… ${n} из ${list.length}`; await new Promise(r => setTimeout(r)); } }
+    const nums = new Map(); // номер внизу: 1, 2, 3… отдельно по каждому размеру, в порядке загруженного файла
+    for (const L of list.sort(cmp)) { nums.set(L.r.k, (nums.get(L.r.k) || 0) + 1); if (n) pdf.addPage([w, h], "landscape"); pdf.addImage(kzLabel(L.r, L.code, info, month, wash, w, h, nums.get(L.r.k)), "PNG", 0, 0, w, h, undefined, "FAST"); n++; if (n % 50 === 0) { st.textContent = `Готовлю… ${n} из ${list.length}`; await new Promise(r => setTimeout(r)); } }
     const blob = pdf.output("blob"), name = `Этикетки 2в1 ${cab} ${new Date().toISOString().slice(0, 10)}.pdf`;
     if (dlApi) await dlApi.save({ filename: name, data: blob }); else { const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; a.click(); }
     st.textContent = `Готово: ${fmt(n)} этикеток.`;
