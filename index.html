@@ -4873,6 +4873,7 @@ function cqList() {
 }
 function cqReqTxt(r) {
   const what = `${CQ_BY[r.k]}${r.k === "query" ? ` «${esc(r.q || "")}»` : r.k === "category" ? ` «${esc(r.q || "")}»` : ""}${r.pf || r.pt ? `, ${r.pf ? "от " + fmt(r.pf) : ""}${r.pt ? " до " + fmt(r.pt) : ""} ₽` : ""}`;
+  if (r.wait && !r.done) return `<span class="pill soon">${what}: новая карточка, её ещё нет в базе Wildbox. Проверяем каждый день${r.k === "article" ? ", а пока можно искать по запросу или категории" : ""}</span>`;
   if (r.done && r.err) return `<span class="pill late">${what}: не получилось. ${esc(r.err)}</span>`;
   if (r.done) return `<span class="pill ok">${what}: готово ${cqAt(r.done)}${r.found != null ? `, карточек ${fmt(r.found)}` : ""}</span>`;
   return `<span class="pill soon">${what}: в очереди с ${cqAt(r.at)}${r.err ? `. Прошлая попытка не удалась: ${esc(r.err)}` : ""}</span>`;
@@ -4932,10 +4933,10 @@ function cqRender() {
   $("cp-info").textContent = st ? (st.feed_ok ? `Данные конкурентов из Wildbox. Последняя успешная загрузка ${cqAt(st.feed_ok)}, обновляются раз в сутки.` : "Данные конкурентов из Wildbox. Загрузок для этого кабинета ещё не было.") : "";
   el.innerHTML = (CQ.err ? `<div class="cqwarn err">Не получилось: ${esc(CQ.err)} ${st ? "" : '<button type="button" class="lnk" data-a="reload">Повторить</button>'}</div>` : "") + (CQ.msg ? `<div class="cqwarn" role="status">${esc(CQ.msg)}</div>` : "") +
     (!st ? (CQ.busy ? '<div class="card adcard ppempty">Загружаю конкурентов…</div>' : "") :
-      (fail ? `<div class="cqwarn err">Последняя загрузка из Wildbox ${cqAt(st.feed.at)} прошла с ошибкой: ${esc(st.feed.err || "причина не записана")}. Ниже показаны прежние данные.</div>` : old > 36 ? `<div class="cqwarn">Данные не обновлялись больше ${Math.floor(old)} часов, показаны прежние.</div>` : "") +
+      (fail ? `<div class="cqwarn err">Последняя загрузка из Wildbox ${cqAt(st.feed.at)} прошла с ошибкой: ${esc((st.feed.err || "причина не записана").replace(/[.\s]+$/, ""))}. Ниже показаны прежние данные.</div>` : old > 36 ? `<div class="cqwarn">Данные не обновлялись больше ${Math.floor(old)} часов, показаны прежние.</div>` : "") +
       (ppCan() ? "" : '<div class="cqwarn">У вас доступ для просмотра. Чтобы подтверждать конкурентов, попросите руководителя включить право «менять» в «Доступах».</div>') +
       (CQ.find && ppCan() ? cqFindHtml() : "") +
-      (st.own.length ? `<div class="cqown">${st.own.map(o => `<button type="button" data-own="${o.nm}" aria-pressed="${String(o.nm) === String(CQ.own)}"><b>${esc(cqGood(o.nm).vc || o.nm)}</b><span class="m">подтверждено ${o.conf} · кандидатов ${o.cand}${o.req.some(r => !r.done) ? " · ищем" : ""}</span></button>`).join("")}${CQ.find || !ppCan() ? "" : '<button type="button" data-a="find"><b>+ Новый поиск</b><span class="m">добавить свои товары</span></button>'}</div>` : ppCan() ? "" : '<div class="card adcard ppempty">Для этого кабинета конкурентов ещё не искали.</div>') + cqBody() + cqLoose());
+      (st.own.length ? `<div class="cqown">${st.own.map(o => `<button type="button" data-own="${o.nm}" aria-pressed="${String(o.nm) === String(CQ.own)}"><b>${esc(cqGood(o.nm).vc || o.nm)}</b><span class="m">подтверждено ${o.conf} · кандидатов ${o.cand}${o.req.some(r => !r.done && !r.wait) ? " · ищем" : o.req.some(r => !r.done) ? " · ждём Wildbox" : ""}</span></button>`).join("")}${CQ.find || !ppCan() ? "" : '<button type="button" data-a="find"><b>+ Новый поиск</b><span class="m">добавить свои товары</span></button>'}</div>` : ppCan() ? "" : '<div class="card adcard ppempty">Для этого кабинета конкурентов ещё не искали.</div>') + cqBody() + cqLoose());
   el.style.opacity = CQ.busy && st ? ".6" : ""; const L = el.querySelector(".cppkl"); if (L) L.scrollTop = sc;
   if (key) { const n = el.querySelector(key); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(pos, pos); } catch (e) {} } }
   if (st && !CQ.busy) cqPhotos();
