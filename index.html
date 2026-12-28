@@ -3335,7 +3335,7 @@ function soViewApply() { const v = sel.soView === "board" ? "board" : "track"; $
 // в базе только GTIN, количества и статусы; сами коды маркировки туда не попадают
 let KQ = { cab: null, at: 0, gtin: [], free: [], orders: [] }, kqBusy = null, kqTab = "open", kqAsk = null;
 const KQ_ST = { new: ["Новая", "wait"], ordered: ["Заказана в «Текшер»", "soon"], ready: ["Коды получены", "ok"], done: ["Этикетки готовы", "ok"], cancelled: ["Отменена", "off"] };
-const KQ_NEXT = { new: ["ordered", "Заказана в «Текшер»"], ordered: ["ready", "Коды получены"], ready: ["done", "Этикетки готовы"] }, KQ_BACK = { ordered: "new", ready: "ordered", done: "ready" };
+const KQ_NEXT = { new: ["ordered", "Отметить: заказана"], ordered: ["ready", "Отметить: коды получены"], ready: ["done", "Отметить: этикетки готовы"] }, KQ_BACK = { ordered: "new", ready: "ordered", done: "ready" };
 const kqK = (nm, ts) => nm + "|" + (ts || "");
 const kqMine = () => KQ.cab === sel.cab;
 const kqGtin = () => new Map(kqMine() ? KQ.gtin.map(x => [kqK(x[0], x[1]), x[2]]) : []);
@@ -3456,6 +3456,7 @@ function kqCard(o, by) {
     <ul>${[...A.values()].map(a => `<li><b>${esc(a.vc)}</b>: ${esc(a.z.join(", "))}</li>`).join("")}</ul>
     ${no && ["new", "ordered"].includes(o.status) ? `<div class="warn">Без GTIN размеров: ${no}</div>` : ""}
     ${act ? `<label class="cqro">Номер в «Текшер»<input data-ref maxlength="60" value="${esc(o.ref || "")}"></label>` : ""}
+    ${o.status === "new" ? `<p class="note cqro" style="margin:0">Сам заказ в «Текшер» оформляется отдельно, кнопка меняет только статус заявки.</p>` : ""}
     <div class="kqb">${nx ? `<button type="button" class="save cqro" data-to="${nx[0]}">${nx[1]}</button>` : ""}${o.status === "ready" ? `<button type="button" class="lnk" data-lab>Печать этикеток 2в1</button>` : ""}<button type="button" class="lnk" data-xls>Excel</button><button type="button" class="lnk" data-txt>Скопировать</button>${KQ_BACK[o.status] ? `<button type="button" class="lnk cqro" data-to="${KQ_BACK[o.status]}">Шаг назад</button>` : ""}${["new", "ordered"].includes(o.status) ? `<button type="button" class="lnk cqro" data-cancel>${kqAsk === o.id ? "Точно отменить?" : "Отменить"}</button>` : ""}</div></article>`;
 }
 if (sel.kzPad != null) $("kz-pad").value = sel.kzPad; if (sel.kqPrice) $("kq-price").value = sel.kqPrice;
