@@ -4653,15 +4653,15 @@ function renderRecon() {
   const tot = rows.reduce((t, r) => t + r.total, 0);
   sub.textContent = `${rows.length} отчётов WB с ${d2(rows[0].pf)}.${String(rows[0].pf).slice(2, 4)} по ${d2(rows.at(-1).pt)}.${String(rows.at(-1).pt).slice(2, 4)}. Итого к оплате за весь период — ${fmt(tot)} сом. Сверьте «Выплаты» с поступлениями на счёт. Акт сверки есть и в PDF-отчёте.`;
 }
-// акт сверки для PDF: только отчёты по дату отчёта включительно, без будущих выплат
+// акт сверки для PDF: последние 8 отчётов по дату отчёта включительно, без «Итого» и будущих выплат (Эка, 29.12).
+// Обрезаем после расчёта: выплаты первых строк считаются по более ранним неделям.
+const ACT_PDF_ROWS = 8;
 function actPdfHtml(upto) {
-  const { rows } = actRows(upto); if (!rows.length) return "";
-  const t = { total: 0, wbt: 0, pay: 0 }; for (const r of rows) { t.total += r.total; t.wbt += r.wbt ?? 0; t.pay += r.pay ?? 0; }
+  const rows = actRows(upto).rows.slice(-ACT_PDF_ROWS); if (!rows.length) return "";
   const bad = r => r.wbt != null && Math.abs(r.wbt - r.total) > 1;
-  return `<div class="acts"><h2 class="h2s">Акт сверки выплат</h2><p class="sub2">Еженедельные отчёты WB по ${acDm(upto)}.${upto.slice(0, 4)} включительно</p>
+  return `<div class="acts"><h2 class="h2s">Акт сверки выплат</h2><p class="sub2">Последние еженедельные отчёты WB по ${acDm(upto)}.${upto.slice(0, 4)} включительно</p>
     <table class="rcp"><thead><tr><th class="h1">Период</th><th class="h1">Дата отчёта</th><th class="h2">Итого к оплате</th><th class="h2">Итого к оплате по данным WB</th><th class="h3">Выплаты</th></tr></thead><tbody>` +
-    rows.map(r => `<tr><td><b>${acIsoWeek(r.pf)}</b> (${acDm(r.pf)}–${acDm(r.pt)})</td><td>${r.cd ? d2(r.cd) + "." + String(r.cd).slice(0, 4) : "—"}</td><td>${fmt(r.total)}</td><td class="${bad(r) ? "neg" : ""}">${r.wbt == null ? "—" : fmt(r.wbt)}</td><td class="pay">${r.pay == null ? "" : fmt(r.pay)}</td></tr>`).join("") +
-    `<tr class="tot"><td><b>Итого</b></td><td>${rows.length} отч.</td><td>${fmt(t.total)}</td><td>${fmt(t.wbt)}</td><td>${fmt(t.pay)}</td></tr></tbody></table></div>`;
+    rows.map(r => `<tr><td><b>${acIsoWeek(r.pf)}</b> (${acDm(r.pf)}–${acDm(r.pt)})</td><td>${r.cd ? d2(r.cd) + "." + String(r.cd).slice(0, 4) : "—"}</td><td>${fmt(r.total)}</td><td class="${bad(r) ? "neg" : ""}">${r.wbt == null ? "—" : fmt(r.wbt)}</td><td class="pay">${r.pay == null ? "" : fmt(r.pay)}</td></tr>`).join("") + `</tbody></table></div>`;
 }
 // PDF: всё, что не помещается над нижней подписью страницы, переносим на следующую страницу.
 // Таблицы и карточки «Детализации» делим по строкам (шапка таблицы и заголовок карточки повторяются), остальное переносим целиком.
