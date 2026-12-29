@@ -136,8 +136,10 @@ main{padding:28px 0 56px}
 .ruled div.tot{font-weight:700}.ruled div.tot span:first-child{color:var(--ink)}
 .empty{padding:24px;background:var(--soft);border-radius:8px;color:var(--mut);margin-top:24px}
 .note{font-size:13px;color:var(--mut);margin-top:14px}
+.tgbar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin:14px 0 18px;padding:10px 14px;border:1px solid var(--rule);border-radius:12px;background:var(--soft);font-size:14px}.tgbar[hidden]{display:none}.tgbar span{flex:1 1 240px}.tgbar a{padding:10px 16px;border-radius:999px;background:var(--gold,#dcb046);color:#1a1405;font-weight:700;text-decoration:none}.tgbar button{border:0;background:none;color:var(--mut);font-size:22px;line-height:1;min-width:40px;min-height:40px;cursor:pointer}
 </style>
 <main class="wrap">
+<div class="tgbar" id="tgbar" hidden><span>Получайте оповещения по своим кабинетам в Telegram: откройте бота и нажмите «Start».</span><a id="tgbar-go" target="_blank" rel="noopener">Подключить Telegram</a><button type="button" id="tgbar-x" aria-label="Скрыть на неделю" title="Скрыть на неделю">×</button></div>
 <section id="v-obzor" hidden>
 <div class="ss" data-ss="sum" data-t="Итоги недели">
   <h1 class="lead" id="o-title" style="font-size:20px;line-height:1.3;font-weight:600;color:var(--mut)">Отчёт</h1>
@@ -3956,7 +3958,7 @@ function applyRole() {
 let teamCache = [];
 let tnEdit = null;
 const invLink = code => `${SITE_URL || location.origin + location.pathname}?k=${encodeURIComponent(code)}`;
-const showInvite = (name, code) => { $("tn-msg").innerHTML = `Ссылка для ${esc(name)}:<input class="tlink" readonly value="${esc(invLink(code))}"><button type="button" class="tcopy">Скопировать</button><br><small>Показывается один раз. Отправьте её сотруднику: он откроет ссылку и сразу войдёт. Старая ссылка больше не работает.</small>`; };
+const showInvite = (name, code) => { $("tn-msg").innerHTML = `Ссылка для ${esc(name)}:<input class="tlink" readonly value="${esc(invLink(code))}"><button type="button" class="tcopy">Скопировать</button><br><small>Показывается один раз. Отправьте её сотруднику: он откроет ссылку и сразу войдёт. Старая ссылка больше не работает.<br>Чтобы получать оповещения по своим кабинетам, сотрудник нажимает на сайте «Подключить Telegram» и затем «Start» в боте.</small>`; };
 function tnSecs(role, s, edit) {
   const r = ROLES[role] || ROLES.custom, on = r[1] || s || SECS.map(x => x[0]), ed = r[1] ? r[2] : edit !== false;
   $("tn-secs").innerHTML = "<legend>Разделы</legend>" + SECS.map(([k, l]) => `<label class="chk"><input type="checkbox" value="${k}"${on.includes(k) ? " checked" : ""}> ${l}</label>`).join("") + `<label class="chk tned"><input type="checkbox" id="tn-edit"${ed ? " checked" : ""}> Может менять данные</label>`;
@@ -5436,7 +5438,21 @@ async function presence() {
 }
 setInterval(presence, 60e3);
 window.addEventListener("hashchange", () => setTimeout(presence, 300));
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") presence(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { presence(); if (!$("tgbar").hidden) tgLink(); } });
+// сотрудник сам подключает Telegram-бота по личной ссылке; кабинеты и разделы бот берёт из «Доступов». Подключение срабатывает в течение 2 минут
+async function tgLink() {
+  const bar = $("tgbar"); if (MODE !== "remote" || isOwner() || !getCode()) { bar.hidden = true; return; }
+  try {
+    if (Number(localStorage.getItem("tg-hide") || 0) > Date.now()) { bar.hidden = true; return; }
+    const r = await fetch(API_URL.replace(/app-api$/, "tg-link"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: getCode() }) });
+    if (!r.ok) return;
+    const j = await r.json(), ok = !j.linked && String(j.url || "").startsWith("https://t.me/");
+    if (ok) $("tgbar-go").href = j.url;
+    bar.hidden = !ok;
+  } catch (e) {}
+}
+$("tgbar-x").addEventListener("click", () => { try { localStorage.setItem("tg-hide", Date.now() + 7 * 864e5); } catch (e) {} $("tgbar").hidden = true; });
+setInterval(() => { if (!$("tgbar").hidden && document.visibilityState === "visible") tgLink(); }, 60e3);
 function route() {
   const h0 = location.hash.slice(1) === "links" ? "appeal" : location.hash.slice(1), jump = null;
   { const fu = $("v-finance"), was = fu.classList.contains("fin-unit"); fu.classList.toggle("fin-unit", h0 === "unit"); if (was !== (h0 === "unit") && (h0 === "unit" || h0 === "finance")) scrollTo(0, 0); }
@@ -5565,7 +5581,7 @@ async function loadLive(cab = live ? sel.cab : PREF_CAB || sel.cab) {
     const oldPh = sw ? {} : data.photos || {};
     applyRole();
     data = { comp: d.comp || { watch: [], meta: [], daily: [], own: [], match: [] }, sppnm: d.sppnm || [], fbk: d.fbk || [], mseason: d.mseason || [], shipwh: d.shipwh || [], ordregd: d.ordregd || [], ordreg: d.ordreg || [], salesnm: d.salesnm || [], salesw: d.salesw || [], splan: d.splan || [], adnm: d.adnm || [], adverts: d.adverts || [], adclusters: d.adclusters || [], adlimit: d.adlimit || [], addecisions: d.addecisions || [], opex: d.opex || [], stock_at: d.stock_at || [], cabinets: d.cabinets || [], weeks: d.weeks || [], pulse: d.pulse || [], products: d.products || [], sizes: d.sizes || [], signals: d.signals || [], penalties: d.penalties || [], penrows: d.penrows || [], uprice: d.uprice || [], fx: d.fx || [], supplies: d.supplies || [], recon: d.recon || [], sgoods: d.sgoods || [], appeals: d.appeals || [], tglinks: d.tglinks || [], photos: oldPh, ads: d.ads || [], hourly: d.hourly || [], lost: d.lost || [], prices: d.prices || [], dims: d.dims || [], deductions: d.deductions || [], inwork: d.inwork || [], sorders: d.sorders || [], bcodes: d.bcodes || [], bcart: d.bcart || [], blabel: d.blabel || [], adgoods: d.adgoods || [] };
-    live = true; setTimeout(presence, 1500); loadBoard();
+    live = true; setTimeout(presence, 1500); tgLink(); loadBoard();
     $("src").textContent = `Живые данные из базы TOPSELL, обновлено в ${new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}`;
     render();
     if (mcp) MCPH = mcp;
